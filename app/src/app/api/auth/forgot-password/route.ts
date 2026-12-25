@@ -1,17 +1,33 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
 import { prisma } from "@/src/lib/prisma";
 import { forgotPasswordSchema } from "@/src/lib/schemas";
 import { rateLimit, getClientIp } from "@/src/lib/ratelimit";
-import { generateToken, hashToken } from "@/src/lib/tokens";
+import { issueToken } from "@/src/lib/tokens";
 import { sendPasswordResetEmail } from "@/src/lib/email";
 
 const RESET_TTL_HOURS = 1;
 
+async function sendResetLink(email: string): Promise<void> {
+  try {
+    // Impede encher a caixa de entrada de alguém trocando de IP
+    const limit = await rateLimit(`forgot-email:${email}`, 3, 60 * 60_000);
+    if (!limit.success) return;
+
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) return;
+
+    const reset = issueToken(RESET_TTL_HOURS);
+    await prisma.passwordResetToken.create({ data: { userId: user.id, ...reset.data } });
+    await sendPasswordResetEmail({ to: email, name: user.name, token: reset.token });
+  } catch (err) {
+    console.error("Falha ao enviar email de reset:", err);
+  }
+}
+
 export async function POST(request: Request) {
   try {
-    // Rate-limit duplo: por IP (anti-spam de emails) e o per-email rate-limit
-    // está implícito no fato de gerarmos só 1 token por chamada.
+    // Rate-limit duplo: por IP aqui e por email mais abaixo
     const ip = getClientIp(request);
     const limit = await rateLimit(`forgot:${ip}`, 5, 15 * 60_000);
     if (!limit.success) {
@@ -28,26 +44,9 @@ export async function POST(request: Request) {
     }
     const { email } = parsed.data;
 
-    const user = await prisma.user.findUnique({ where: { email } });
-
-    // SEMPRE retorna sucesso, exista ou não o usuário — anti-enumeração.
-    // Só envia email de fato se existir.
-    if (user) {
-      const rawToken = generateToken();
-      const tokenHash = hashToken(rawToken);
-      const expiresAt = new Date(Date.now() + RESET_TTL_HOURS * 60 * 60 * 1000);
-
-      await prisma.passwordResetToken.create({
-        data: { userId: user.id, tokenHash, expiresAt },
-      });
-
-      try {
-        await sendPasswordResetEmail({ to: email, name: user.name, token: rawToken });
-      } catch (err) {
-        console.error("Falha ao enviar email de reset:", err);
-        // Não falha a resposta — usuário pediria de novo
-      }
-    }
+    // SEMPRE responde sucesso, exista ou não o usuário — anti-enumeração. O envio roda
+    // depois da resposta para o tempo dela também não revelar se a conta existe.
+    after(() => sendResetLink(email));
 
     return NextResponse.json({ success: true });
   } catch (error) {

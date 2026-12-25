@@ -2,7 +2,8 @@
 
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
 
-import { categoryColorMap } from "@/src/lib/constants";
+import { chartTooltip } from "@/src/lib/chart";
+import { getCategoryColors } from "@/src/lib/constants";
 import { formatCurrency } from "@/src/lib/format";
 
 type ChartItem = {
@@ -15,10 +16,6 @@ type ChartItem = {
 type Props = {
   data: ChartItem[];
 };
-
-function colorHex(color: string): string {
-  return categoryColorMap[color]?.hex ?? "#a1a1aa";
-}
 
 export function ExpenseChart({ data }: Props) {
   if (data.length === 0) {
@@ -43,16 +40,11 @@ export function ExpenseChart({ data }: Props) {
           paddingAngle={2}
         >
           {data.map((entry) => (
-            <Cell key={entry.categoryId} fill={colorHex(entry.color)} stroke="transparent" />
+            <Cell key={entry.categoryId} fill={getCategoryColors(entry.color).hex} stroke="transparent" />
           ))}
         </Pie>
         <Tooltip
-          contentStyle={{
-            backgroundColor: "hsl(0 0% 9%)",
-            border: "1px solid hsl(0 0% 15%)",
-            borderRadius: 8,
-            fontSize: 12,
-          }}
+          {...chartTooltip}
           formatter={(value, name) => [formatCurrency(Number(value)), String(name)]}
         />
       </PieChart>
@@ -73,7 +65,7 @@ export function ExpenseChartLegend({ data }: Props) {
             <div className="flex items-center gap-2">
               <span
                 className="h-2.5 w-2.5 rounded-full"
-                style={{ backgroundColor: colorHex(d.color) }}
+                style={{ backgroundColor: getCategoryColors(d.color).hex }}
               />
               <span className="text-foreground">{d.name}</span>
             </div>

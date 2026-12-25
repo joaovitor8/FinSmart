@@ -14,6 +14,9 @@ const getJwtSecretKey = () => {
   return new TextEncoder().encode(secret);
 };
 
+// Validade do login: JWT, cookie e linha em Session usam o mesmo prazo.
+export const SESSION_DAYS = 7;
+
 export type SessionPayload = {
   userId: string;
   sessionId: string;
@@ -25,7 +28,7 @@ export async function signToken(userId: string, sessionId: string) {
   const token = await new SignJWT({ userId, sessionId })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime("7d")
+    .setExpirationTime(`${SESSION_DAYS}d`)
     .sign(getJwtSecretKey());
 
   return token;
@@ -33,7 +36,7 @@ export async function signToken(userId: string, sessionId: string) {
 
 // Verifica APENAS a assinatura do JWT. NÃO consulta o banco — usado em middleware
 // (Edge runtime, sem Prisma). Pra validação completa (sessão não revogada),
-// use `getUserId` em auth-server.ts.
+// use `getSession` em auth-server.ts.
 export async function verifyToken(token: string): Promise<SessionPayload | null> {
   try {
     const { payload } = await jwtVerify(token, getJwtSecretKey());

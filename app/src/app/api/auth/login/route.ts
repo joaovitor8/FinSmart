@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 
 import { prisma } from "@/src/lib/prisma";
-import { signToken } from "@/src/lib/auth";
+import { SESSION_DAYS, signToken } from "@/src/lib/auth";
 import { createSession } from "@/src/lib/sessions";
 import { loginSchema } from "@/src/lib/schemas";
 import { AUTH_COOKIE, authCookieOptions } from "@/src/lib/cookie-options";
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
     const cookieStore = await cookies();
     cookieStore.set(AUTH_COOKIE, token, {
       ...authCookieOptions(),
-      maxAge: 60 * 60 * 24 * 7, // 7 dias
+      maxAge: 60 * 60 * 24 * SESSION_DAYS,
     });
 
     return NextResponse.json({ success: true });

@@ -41,10 +41,10 @@ export const goalIconMap: Record<string, LucideIcon> = Object.fromEntries(
 );
 
 export const goalColors = [
-  { value: "emerald", bg: "bg-emerald-500", ring: "ring-emerald-500" },
-  { value: "blue", bg: "bg-sky-500", ring: "ring-sky-500" },
-  { value: "amber", bg: "bg-amber-500", ring: "ring-amber-500" },
-  { value: "purple", bg: "bg-purple-500", ring: "ring-purple-500" },
+  { value: "emerald", label: "Verde", bg: "bg-emerald-500", ring: "ring-emerald-500" },
+  { value: "blue", label: "Azul", bg: "bg-sky-500", ring: "ring-sky-500" },
+  { value: "amber", label: "Amarelo", bg: "bg-amber-500", ring: "ring-amber-500" },
+  { value: "purple", label: "Roxo", bg: "bg-purple-500", ring: "ring-purple-500" },
 ] as const;
 
 export const goalColorClasses: Record<
@@ -125,57 +125,66 @@ export type CategoryColor = (typeof categoryColorOptions)[number];
 // Classes Tailwind por cor (badge: bg + text, swatch: bg sólido, hex p/ recharts)
 export const categoryColorMap: Record<
   string,
-  { badge: string; swatch: string; hex: string; text: string }
+  { label: string; badge: string; swatch: string; hex: string; text: string }
 > = {
   emerald: {
+    label: "Verde",
     badge: "bg-emerald-500/10 text-emerald-400",
     swatch: "bg-emerald-500",
     hex: "#34d399",
     text: "text-emerald-400",
   },
   sky: {
+    label: "Azul-claro",
     badge: "bg-sky-500/10 text-sky-400",
     swatch: "bg-sky-500",
     hex: "#38bdf8",
     text: "text-sky-400",
   },
   amber: {
+    label: "Amarelo",
     badge: "bg-amber-500/10 text-amber-400",
     swatch: "bg-amber-500",
     hex: "#fbbf24",
     text: "text-amber-400",
   },
   purple: {
+    label: "Roxo",
     badge: "bg-purple-500/10 text-purple-400",
     swatch: "bg-purple-500",
     hex: "#a78bfa",
     text: "text-purple-400",
   },
   rose: {
+    label: "Rosa",
     badge: "bg-rose-500/10 text-rose-400",
     swatch: "bg-rose-500",
     hex: "#fb7185",
     text: "text-rose-400",
   },
   orange: {
+    label: "Laranja",
     badge: "bg-orange-500/10 text-orange-400",
     swatch: "bg-orange-500",
     hex: "#fb923c",
     text: "text-orange-400",
   },
   teal: {
+    label: "Turquesa",
     badge: "bg-teal-500/10 text-teal-400",
     swatch: "bg-teal-500",
     hex: "#2dd4bf",
     text: "text-teal-400",
   },
   blue: {
+    label: "Azul",
     badge: "bg-blue-500/10 text-blue-400",
     swatch: "bg-blue-500",
     hex: "#60a5fa",
     text: "text-blue-400",
   },
   zinc: {
+    label: "Cinza",
     badge: "bg-secondary text-muted-foreground",
     swatch: "bg-zinc-500",
     hex: "#a1a1aa",
@@ -186,4 +195,13 @@ export const categoryColorMap: Record<
 // Fallback seguro: cor desconhecida vira zinc.
 export function getCategoryColors(color: string) {
   return categoryColorMap[color] ?? categoryColorMap.zinc;
+}
+
+// Cor do consumo de um orçamento: verde < 80% < amarelo < 100% < vermelho.
+export function budgetTone(spent: number, budget: number): { bar: string; label: string } {
+  if (budget <= 0) return { bar: "[&>div]:bg-zinc-500", label: "text-muted-foreground" };
+  const pct = (spent / budget) * 100;
+  if (pct >= 100) return { bar: "[&>div]:bg-rose-500", label: "text-rose-400" };
+  if (pct >= 80) return { bar: "[&>div]:bg-amber-500", label: "text-amber-400" };
+  return { bar: "[&>div]:bg-emerald-500", label: "text-emerald-400" };
 }

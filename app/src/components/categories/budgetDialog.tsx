@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
@@ -20,6 +21,8 @@ import { Label } from "@/src/components/ui/label";
 
 import { budgetSchema, type BudgetInput } from "@/src/lib/schemas";
 import { upsertBudget, deleteBudget } from "@/src/lib/actions/budgets";
+import { unwrap } from "@/src/lib/unwrap";
+import { useWhileOpen } from "@/src/lib/use-while-open";
 import type { CategoryWithBudgetDTO } from "@/src/lib/types";
 
 type Props = {
@@ -28,7 +31,8 @@ type Props = {
   category: CategoryWithBudgetDTO | null;
 };
 
-export function BudgetDialog({ open, onOpenChange, category }: Props) {
+export function BudgetDialog({ open, onOpenChange, category: target }: Props) {
+  const category = useWhileOpen(open, target);
   const [loading, setLoading] = useState(false);
   const [removing, setRemoving] = useState(false);
 
@@ -36,24 +40,22 @@ export function BudgetDialog({ open, onOpenChange, category }: Props) {
     register,
     handleSubmit,
     reset,
-    setValue,
     formState: { errors },
-  } = useForm<BudgetInput>({
+  } = useForm<z.input<typeof budgetSchema>, unknown, BudgetInput>({
     resolver: zodResolver(budgetSchema),
-    defaultValues: { categoryId: "", amount: 0 },
+    defaultValues: { categoryId: "", amount: "" },
   });
 
   useEffect(() => {
     if (category && open) {
-      reset({ categoryId: category.id, amount: category.budget ?? 0 });
-      setValue("categoryId", category.id);
+      reset({ categoryId: category.id, amount: category.budget ?? "" });
     }
-  }, [category, open, reset, setValue]);
+  }, [category, open, reset]);
 
   const onSubmit = async (data: BudgetInput) => {
     setLoading(true);
     try {
-      await upsertBudget(data);
+      await unwrap(upsertBudget(data));
       toast.success("Orçamento salvo!");
       onOpenChange(false);
     } catch (err) {
@@ -67,7 +69,7 @@ export function BudgetDialog({ open, onOpenChange, category }: Props) {
     if (!category) return;
     setRemoving(true);
     try {
-      await deleteBudget(category.id);
+      await unwrap(deleteBudget(category.id));
       toast.success("Orçamento removido.");
       onOpenChange(false);
     } catch (err) {

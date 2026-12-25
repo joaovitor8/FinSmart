@@ -1,7 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-
+import { mutation, UserError } from "@/src/lib/action";
 import { requireSession } from "@/src/lib/auth-server";
 import {
   listSessions as listSessionsDb,
@@ -18,19 +17,14 @@ export async function listSessions(): Promise<SessionDTO[]> {
 
 // Revoga uma sessão específica. Não permite revogar a sessão atual aqui —
 // pra deslogar a sessão atual, o usuário usa o botão "Sair" normal.
-export async function revokeSession(id: string) {
-  const { userId, sessionId } = await requireSession();
+export const revokeSession = mutation(async ({ userId, sessionId }, id: string) => {
   if (id === sessionId) {
-    throw new Error("Use o botão 'Sair' para encerrar a sessão atual");
+    throw new UserError("Use o botão 'Sair' para encerrar a sessão atual");
   }
   await revokeSessionDb(id, userId);
-  revalidatePath("/main/settings");
-}
+});
 
 // Revoga todas as outras sessões (mantém a atual).
-export async function revokeOtherSessions(): Promise<{ revoked: number }> {
-  const { userId, sessionId } = await requireSession();
-  const revoked = await revokeOtherSessionsDb(userId, sessionId);
-  revalidatePath("/main/settings");
-  return { revoked };
-}
+export const revokeOtherSessions = mutation(async ({ userId, sessionId }) => ({
+  revoked: await revokeOtherSessionsDb(userId, sessionId),
+}));

@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import { Button } from "@/src/components/ui/button";
+import { useWhileOpen } from "@/src/lib/use-while-open";
 
 type Props = {
   open: boolean;
@@ -36,6 +37,7 @@ export function ConfirmDialog({
   onConfirm,
 }: Props) {
   const [loading, setLoading] = useState(false);
+  const text = useWhileOpen(open, description);
 
   const handle = async () => {
     setLoading(true);
@@ -52,7 +54,7 @@ export function ConfirmDialog({
       <DialogContent className="bg-card border-border">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          {description && <DialogDescription>{description}</DialogDescription>}
+          {text && <DialogDescription>{text}</DialogDescription>}
         </DialogHeader>
         <DialogFooter className="gap-2">
           <Button

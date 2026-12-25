@@ -26,7 +26,11 @@ export function PeriodFilter({ current }: { current: number }) {
   }
 
   return (
-    <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-card p-1">
+    <div
+      role="group"
+      aria-label="Período do relatório"
+      className="inline-flex items-center gap-1 rounded-lg border border-border bg-card p-1"
+    >
       {OPTIONS.map((o) => (
         <Button
           key={o.value}
@@ -34,6 +38,8 @@ export function PeriodFilter({ current }: { current: number }) {
           variant="ghost"
           onClick={() => setMonths(o.value)}
           disabled={pending}
+          aria-pressed={current === o.value}
+          aria-label={`Últimos ${o.value} meses`}
           className={cn(
             "h-7 px-3 text-xs font-medium transition-colors",
             current === o.value

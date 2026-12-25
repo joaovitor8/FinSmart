@@ -28,6 +28,8 @@ export default function ForgotPasswordPage() {
         return;
       }
       setSent(true);
+    } catch {
+      toast.error("Sem conexão com o servidor. Tente de novo.");
     } finally {
       setLoading(false);
     }
@@ -56,6 +58,7 @@ export default function ForgotPasswordPage() {
               <Input
                 id="email"
                 type="email"
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required

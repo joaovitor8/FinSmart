@@ -2,14 +2,16 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 
+import { UserError } from "@/src/lib/action";
+
 let cached: Anthropic | null = null;
 
 export function getAnthropic(): Anthropic {
   if (cached) return cached;
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
-    throw new Error(
-      "ANTHROPIC_API_KEY não configurada. Adicione a chave no arquivo .env e reinicie o servidor.",
+    throw new UserError(
+      "Mentor IA não configurado neste servidor (falta a variável ANTHROPIC_API_KEY).",
     );
   }
   cached = new Anthropic({ apiKey });

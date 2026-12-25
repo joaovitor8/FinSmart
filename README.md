@@ -73,10 +73,10 @@ app/
 │   │   └── manifest.ts        # PWA manifest
 │   ├── components/
 │   │   ├── dashboard/         # KPIs, gráfico de categorias, metas no dashboard
-│   │   ├── transactions/      # Lançamentos (add, edit, import CSV)
-│   │   ├── monthlyFees/       # Mensalidades (add, edit, listagem)
+│   │   ├── transactions/      # Lançamentos (formulário, listagem, import CSV)
+│   │   ├── monthlyFees/       # Mensalidades (formulário, listagem)
 │   │   ├── categories/        # Categorias e orçamento
-│   │   ├── goals/             # Metas (add, edit, progresso)
+│   │   ├── goals/             # Metas (formulário, progresso)
 │   │   ├── reports/           # Gráficos, filtro de período, exportação CSV
 │   │   ├── settings/          # Perfil, senha, sessões, zona de perigo
 │   │   ├── mentor/            # Chat com o Mentor IA
@@ -84,10 +84,10 @@ app/
 │   │   ├── mobile-nav.tsx     # Navegação mobile (bottom nav)
 │   │   ├── mobile-header.tsx  # Header mobile
 │   │   └── ui/                # Componentes base (shadcn/ui)
-│   ├── contexts/
-│   │   └── AuthContext.tsx    # Context + hook de autenticação
 │   ├── lib/
 │   │   ├── actions/           # Server Actions (CRUD de todas as entidades + mentor)
+│   │   ├── action.ts          # Casca das actions: sessão, erros e revalidação
+│   │   ├── unwrap.ts          # Lado client das actions: devolve o dado ou lança o erro
 │   │   ├── prisma.ts          # Client Prisma com pool pg
 │   │   ├── auth.ts            # Geração e verificação de JWT
 │   │   ├── auth-server.ts     # Helpers de sessão para Server Components
@@ -95,7 +95,8 @@ app/
 │   │   ├── ratelimit.ts       # Rate limiting via Upstash (+ fallback em memória)
 │   │   ├── email.ts           # Templates HTML e envio via Resend
 │   │   ├── tokens.ts          # Geração e hash de tokens (email verification, reset)
-│   │   ├── csvImport.ts       # Parser de extrato CSV + sugestão de categorias
+│   │   ├── csv.ts             # Parser de extrato CSV, escape do export e sugestão de categorias
+│   │   ├── period.ts          # Hoje, meses e filtros de período no fuso do Brasil
 │   │   ├── schemas.ts         # Schemas Zod (client + server)
 │   │   ├── constants.ts       # Paleta de cores, catálogo de ícones
 │   │   ├── format.ts          # Helpers de formatação (BRL, datas)
@@ -104,8 +105,32 @@ app/
 │   │   └── types.ts           # DTOs serializáveis
 │   └── prisma/
 │       └── schema.prisma      # Schema do banco de dados
-└── src/proxy.ts               # Middleware: autenticação + CSP com nonce
+├── src/proxy.ts               # Middleware: autenticação + CSP com nonce
+└── tests/                     # Testes das funções puras (node:test)
 ```
+
+---
+
+## Como rodar
+
+Requer Node.js 22.18 ou mais novo e um PostgreSQL.
+
+```bash
+cd app
+npm install
+cp exemplo.env .env     # preencha DATABASE_URL e JWT_SECRET
+npx prisma db push      # cria as tabelas
+npm run dev
+```
+
+Sem `ANTHROPIC_API_KEY` o Mentor IA avisa que não está configurado, e sem `RESEND_API_KEY` os emails não são enviados. Em produção o Upstash Redis é obrigatório.
+
+| Comando | O que faz |
+|---|---|
+| `npm run typecheck` | Confere os tipos |
+| `npm run lint` | ESLint |
+| `npm test` | Testes de CSV, datas e validações |
+| `npm run build` | Build de produção |
 
 ---
 

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/src/components/ui/button";
 import { exportTransactionsCSV } from "@/src/lib/actions/reports";
+import { unwrap } from "@/src/lib/unwrap";
 
 // Chama a action, recebe o conteúdo CSV e dispara o download via blob
 export function ExportButton({ months }: { months: number }) {
@@ -14,7 +15,7 @@ export function ExportButton({ months }: { months: number }) {
   function handleClick() {
     startTransition(async () => {
       try {
-        const { filename, content } = await exportTransactionsCSV(months);
+        const { filename, content } = await unwrap(exportTransactionsCSV(months));
         const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");

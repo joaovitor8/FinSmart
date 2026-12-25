@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Pencil, Plus, Tag, Target, Trash2, Wallet } from "lucide-react";
 
@@ -12,29 +11,16 @@ import { CategoryFormSheet } from "@/src/components/categories/categoryFormSheet
 import { BudgetDialog } from "@/src/components/categories/budgetDialog";
 
 import { deleteCategory } from "@/src/lib/actions/categories";
-import { categoryIconMap, getCategoryColors } from "@/src/lib/constants";
+import { budgetTone, categoryIconMap, getCategoryColors } from "@/src/lib/constants";
 import { formatCurrency } from "@/src/lib/format";
+import { unwrap } from "@/src/lib/unwrap";
 import type { CategoryDTO, CategoryWithBudgetDTO } from "@/src/lib/types";
 
 type Props = {
   categories: CategoryWithBudgetDTO[];
 };
 
-// Devolve a cor da barra com base no consumo (verde < 80% < amarelo < 100% < vermelho).
-function progressTone(spent: number, budget: number): {
-  bar: string;
-  label: string;
-} {
-  if (budget <= 0) return { bar: "[&>div]:bg-zinc-500", label: "text-muted-foreground" };
-  const pct = (spent / budget) * 100;
-  if (pct >= 100) return { bar: "[&>div]:bg-rose-500", label: "text-rose-400" };
-  if (pct >= 80) return { bar: "[&>div]:bg-amber-500", label: "text-amber-400" };
-  return { bar: "[&>div]:bg-emerald-500", label: "text-emerald-400" };
-}
-
 export function BudgetView({ categories }: Props) {
-  const router = useRouter();
-
   const [editing, setEditing] = useState<CategoryDTO | null>(null);
   const [creating, setCreating] = useState(false);
   const [budgetTarget, setBudgetTarget] = useState<CategoryWithBudgetDTO | null>(null);
@@ -49,9 +35,8 @@ export function BudgetView({ categories }: Props) {
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
-      await deleteCategory(deleteTarget.id);
+      await unwrap(deleteCategory(deleteTarget.id));
       toast.success("Categoria excluída.");
-      router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao excluir.");
     }
@@ -116,13 +101,13 @@ export function BudgetView({ categories }: Props) {
                   const pct = hasBudget
                     ? Math.min(Math.round((c.spentThisMonth / (c.budget ?? 1)) * 100), 999)
                     : 0;
-                  const tone = progressTone(c.spentThisMonth, c.budget ?? 0);
+                  const tone = budgetTone(c.spentThisMonth, c.budget ?? 0);
                   const isIncome = c.type === "INCOME";
 
                   return (
                     <div
                       key={c.id}
-                      className="group rounded-xl border border-border bg-card p-4 hover:border-emerald-500/30 transition-colors"
+                      className="rounded-xl border border-border bg-card p-4 hover:border-emerald-500/30 transition-colors"
                     >
                       <div className="flex items-center justify-between gap-3 mb-3">
                         <div className="flex items-center gap-3 min-w-0">
@@ -145,11 +130,11 @@ export function BudgetView({ categories }: Props) {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="flex items-center gap-1 shrink-0">
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7 text-zinc-400 hover:text-white"
+                            className="h-7 w-7 text-muted-foreground hover:text-foreground"
                             onClick={() => setEditing(c)}
                             aria-label="Editar categoria"
                           >
@@ -158,7 +143,7 @@ export function BudgetView({ categories }: Props) {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7 text-zinc-400 hover:text-rose-500"
+                            className="h-7 w-7 text-muted-foreground hover:text-rose-500"
                             onClick={() => setDeleteTarget(c)}
                             aria-label="Excluir categoria"
                           >
@@ -180,6 +165,7 @@ export function BudgetView({ categories }: Props) {
                                 <span className={`font-bold ${tone.label}`}>{pct}%</span>
                               </div>
                               <Progress
+                                aria-label={`Orçamento usado em ${c.name}`}
                                 value={Math.min(pct, 100)}
                                 className={`h-2 bg-secondary ${tone.bar}`}
                               />
@@ -207,7 +193,7 @@ export function BudgetView({ categories }: Props) {
                           <Wallet className="h-3 w-3" />
                           Recebido neste mês:{" "}
                           <span className="text-emerald-400 font-mono">
-                            {formatCurrency(c.spentThisMonth /* nunca > 0 para income */)}
+                            {formatCurrency(c.spentThisMonth)}
                           </span>
                         </p>
                       )}

@@ -18,6 +18,7 @@ import {
 import { BudgetWidget } from "@/src/components/dashboard/budgetWidget";
 import { Progress } from "@/src/components/ui/progress";
 import { Button } from "@/src/components/ui/button";
+import { Kpi } from "@/src/components/ui/kpi";
 
 import { getDashboardData } from "@/src/lib/actions/dashboard";
 import {
@@ -27,14 +28,11 @@ import {
   goalIconMap,
 } from "@/src/lib/constants";
 import { formatCurrency, formatDateBR } from "@/src/lib/format";
+import { currentMonthLabel } from "@/src/lib/period";
 
 export async function DashboardView() {
   const data = await getDashboardData();
   const { kpis, byCategory, recentTransactions, goals, budgets } = data;
-
-  const monthLabel = new Date()
-    .toLocaleString("pt-BR", { month: "long", year: "numeric" })
-    .replace(/^./, (c) => c.toUpperCase());
 
   return (
     <div className="flex flex-col gap-6">
@@ -42,11 +40,11 @@ export async function DashboardView() {
         <h2 className="text-xl lg:text-2xl font-bold text-foreground tracking-tight">
           Visão geral
         </h2>
-        <p className="text-sm text-muted-foreground mt-1">{monthLabel}</p>
+        <p className="text-sm text-muted-foreground mt-1">{currentMonthLabel()}</p>
       </div>
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <Kpi
           label="Entradas do mês"
           value={formatCurrency(kpis.income)}
@@ -77,16 +75,14 @@ export async function DashboardView() {
         <div className="lg:col-span-2 rounded-xl border border-border bg-card p-6">
           <div className="flex items-center justify-between mb-5">
             <h3 className="text-sm font-semibold text-foreground">Lançamentos recentes</h3>
-            <Link href="/main/transactions">
-              <Button variant="ghost" size="sm" className="text-xs text-muted-foreground">
-                Ver tudo
-              </Button>
-            </Link>
+            <Button asChild variant="ghost" size="sm" className="text-xs text-muted-foreground">
+              <Link href="/main/transactions">Ver tudo</Link>
+            </Button>
           </div>
 
           {recentTransactions.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-10">
-              Nenhum lançamento neste mês ainda.
+              Nenhum lançamento ainda.
             </p>
           ) : (
             <ul className="flex flex-col">
@@ -99,7 +95,7 @@ export async function DashboardView() {
                     key={t.id}
                     className="flex items-center gap-3 py-3 border-b border-border last:border-b-0"
                   >
-                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-secondary">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary">
                       {isIncome ? (
                         <ArrowUpRight className="h-4 w-4 text-emerald-400" />
                       ) : (
@@ -116,7 +112,7 @@ export async function DashboardView() {
                       </p>
                     </div>
                     <span
-                      className={`text-sm font-semibold font-mono ${
+                      className={`text-sm font-semibold font-mono whitespace-nowrap ${
                         isIncome ? "text-emerald-400" : "text-rose-400"
                       }`}
                     >
@@ -148,11 +144,9 @@ export async function DashboardView() {
               <PiggyBank className="h-4 w-4 text-emerald-400" />
               <h3 className="text-sm font-semibold text-foreground">Suas metas</h3>
             </div>
-            <Link href="/main/goals">
-              <Button variant="ghost" size="sm" className="text-xs text-muted-foreground">
-                Gerenciar
-              </Button>
-            </Link>
+            <Button asChild variant="ghost" size="sm" className="text-xs text-muted-foreground">
+              <Link href="/main/goals">Gerenciar</Link>
+            </Button>
           </div>
 
           {goals.length === 0 ? (
@@ -185,6 +179,7 @@ export async function DashboardView() {
                       </span>
                     </div>
                     <Progress
+                      aria-label={`Progresso de ${g.name}`}
                       value={pct}
                       className={`h-1.5 bg-secondary ${colors.progress}`}
                     />
@@ -198,33 +193,6 @@ export async function DashboardView() {
           )}
         </div>
       </div>
-    </div>
-  );
-}
-
-// Card simples de KPI usado no topo do dashboard.
-function Kpi({
-  label,
-  value,
-  icon,
-  accent,
-}: {
-  label: string;
-  value: string;
-  icon: React.ReactNode;
-  accent?: string;
-}) {
-  return (
-    <div className="rounded-xl border border-border bg-card p-5">
-      <div className="flex items-center justify-between mb-3">
-        <p className="text-xs text-muted-foreground uppercase tracking-wider">{label}</p>
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondary">
-          {icon}
-        </div>
-      </div>
-      <p className={`text-2xl font-bold font-mono tracking-tight ${accent ?? "text-foreground"}`}>
-        {value}
-      </p>
     </div>
   );
 }

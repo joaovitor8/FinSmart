@@ -2,9 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { KeyRound, Loader2, ShieldAlert, User } from "lucide-react";
+import { KeyRound, Loader2, MailWarning, ShieldAlert, User } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/src/components/ui/button";
@@ -19,13 +19,16 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 
-import { useAuth } from "@/src/contexts/AuthContext";
 import { SessionsCard } from "@/src/components/settings/sessionsCard";
 import {
   changePassword,
   deleteAccount,
+  resendVerificationEmail,
   updateProfile,
 } from "@/src/lib/actions/account";
+import type { CurrentUser } from "@/src/lib/auth-server";
+import type { SessionDTO } from "@/src/lib/sessions";
+import { unwrap } from "@/src/lib/unwrap";
 import {
   changePasswordSchema,
   deleteAccountSchema,
@@ -35,17 +38,14 @@ import {
   type UpdateProfileInput,
 } from "@/src/lib/schemas";
 
-export function SettingsView() {
-  const { user, setUser } = useAuth();
+export function SettingsView({
+  user,
+  sessions,
+}: {
+  user: CurrentUser;
+  sessions: SessionDTO[];
+}) {
   const router = useRouter();
-
-  if (!user) {
-    return (
-      <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
-        Carregando...
-      </div>
-    );
-  }
 
   return (
     <div className="flex flex-col gap-6 max-w-2xl">
@@ -58,12 +58,12 @@ export function SettingsView() {
         </p>
       </div>
 
-      <ProfileCard user={user} onUpdated={(u) => setUser({ ...user, ...u })} />
+      {!user.emailVerified && <VerifyEmailCard email={user.email} />}
+      <ProfileCard user={user} />
       <PasswordCard />
-      <SessionsCard />
+      <SessionsCard sessions={sessions} />
       <DangerZone
         onDeleted={() => {
-          setUser(null);
           router.push("/login");
           router.refresh();
         }}
@@ -72,33 +72,64 @@ export function SettingsView() {
   );
 }
 
+// --- Email não verificado ---
+
+function VerifyEmailCard({ email }: { email: string }) {
+  const [pending, startTransition] = useTransition();
+
+  function resend() {
+    startTransition(async () => {
+      try {
+        await unwrap(resendVerificationEmail());
+        toast.success("Link enviado. Confira sua caixa de entrada.");
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Erro ao enviar o link");
+      }
+    });
+  }
+
+  return (
+    <div className="flex flex-col gap-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-6 sm:flex-row sm:items-center">
+      <MailWarning className="h-5 w-5 shrink-0 text-amber-400" />
+      <p className="flex-1 text-sm text-muted-foreground">
+        O email <span className="font-medium text-foreground break-all">{email}</span> ainda não
+        foi verificado. Clique no link que enviamos ou peça outro.
+      </p>
+      <Button variant="outline" onClick={resend} disabled={pending}>
+        {pending && <Loader2 className="animate-spin" />}
+        Reenviar link
+      </Button>
+    </div>
+  );
+}
+
 // --- Perfil ---
 
-function ProfileCard({
-  user,
-  onUpdated,
-}: {
-  user: { name: string | null; email: string };
-  onUpdated: (data: { name: string; email: string }) => void;
-}) {
+function ProfileCard({ user }: { user: CurrentUser }) {
   const [pending, startTransition] = useTransition();
   const {
     register,
     handleSubmit,
     formState: { errors, isDirty },
     reset,
+    control,
   } = useForm<UpdateProfileInput>({
     resolver: zodResolver(updateProfileSchema),
-    defaultValues: { name: user.name ?? "", email: user.email },
+    defaultValues: { name: user.name ?? "", email: user.email, currentPassword: "" },
   });
+  const email = useWatch({ control, name: "email" });
+  const emailChanged = email.trim().toLowerCase() !== user.email;
 
   function onSubmit(values: UpdateProfileInput) {
     startTransition(async () => {
       try {
-        const updated = await updateProfile(values);
-        onUpdated(updated);
-        reset(updated);
-        toast.success("Perfil atualizado");
+        const result = await unwrap(updateProfile(values));
+        reset({ ...values, currentPassword: "" });
+        toast.success(
+          result.emailChanged
+            ? "Perfil atualizado. Confirme o email novo pelo link que enviamos."
+            : "Perfil atualizado",
+        );
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Erro ao atualizar");
       }
@@ -118,32 +149,53 @@ function ProfileCard({
       </div>
 
       <div className="flex items-center gap-4 mb-6">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-500 font-bold text-xl">
-          {user.name ? user.name.charAt(0).toUpperCase() : "U"}
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400 font-bold text-xl">
+          {(user.name || user.email).charAt(0).toUpperCase()}
         </div>
-        <div>
-          <p className="text-base font-semibold text-foreground">
+        <div className="min-w-0">
+          <p className="text-base font-semibold text-foreground truncate">
             {user.name || "Usuário"}
           </p>
-          <p className="text-sm text-muted-foreground">{user.email}</p>
+          <p className="text-sm text-muted-foreground truncate">{user.email}</p>
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="flex flex-col gap-2">
-          <Label className="text-sm text-foreground">Nome</Label>
-          <Input {...register("name")} className="bg-secondary/50" />
+          <Label htmlFor="name" className="text-sm text-foreground">Nome</Label>
+          <Input id="name" autoComplete="name" {...register("name")} className="bg-secondary/50" />
           {errors.name && (
             <p className="text-xs text-rose-400">{errors.name.message}</p>
           )}
         </div>
         <div className="flex flex-col gap-2">
-          <Label className="text-sm text-foreground">Email</Label>
-          <Input type="email" {...register("email")} className="bg-secondary/50" />
+          <Label htmlFor="email" className="text-sm text-foreground">Email</Label>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            {...register("email")}
+            className="bg-secondary/50"
+          />
           {errors.email && (
             <p className="text-xs text-rose-400">{errors.email.message}</p>
           )}
         </div>
+        {emailChanged && (
+          <div className="flex flex-col gap-2 md:col-span-2">
+            <Label htmlFor="emailPassword" className="text-sm text-foreground">
+              Senha atual (necessária para trocar o email)
+            </Label>
+            <Input
+              id="emailPassword"
+              type="password"
+              autoComplete="current-password"
+              required
+              {...register("currentPassword")}
+              className="bg-secondary/50"
+            />
+          </div>
+        )}
       </div>
 
       <Button
@@ -175,7 +227,7 @@ function PasswordCard() {
   function onSubmit(values: ChangePasswordInput) {
     startTransition(async () => {
       try {
-        await changePassword(values);
+        await unwrap(changePassword(values));
         reset();
         toast.success("Senha alterada");
       } catch (err) {
@@ -198,8 +250,9 @@ function PasswordCard() {
 
       <div className="grid grid-cols-1 gap-4">
         <div className="flex flex-col gap-2">
-          <Label className="text-sm text-foreground">Senha atual</Label>
+          <Label htmlFor="currentPassword" className="text-sm text-foreground">Senha atual</Label>
           <Input
+            id="currentPassword"
             type="password"
             {...register("currentPassword")}
             className="bg-secondary/50"
@@ -211,8 +264,9 @@ function PasswordCard() {
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="flex flex-col gap-2">
-            <Label className="text-sm text-foreground">Nova senha</Label>
+            <Label htmlFor="newPassword" className="text-sm text-foreground">Nova senha</Label>
             <Input
+              id="newPassword"
               type="password"
               {...register("newPassword")}
               className="bg-secondary/50"
@@ -223,8 +277,9 @@ function PasswordCard() {
             )}
           </div>
           <div className="flex flex-col gap-2">
-            <Label className="text-sm text-foreground">Confirmar</Label>
+            <Label htmlFor="confirmPassword" className="text-sm text-foreground">Confirmar</Label>
             <Input
+              id="confirmPassword"
               type="password"
               {...register("confirmPassword")}
               className="bg-secondary/50"
@@ -261,13 +316,14 @@ function DangerZone({ onDeleted }: { onDeleted: () => void }) {
     reset,
   } = useForm<DeleteAccountInput>({
     resolver: zodResolver(deleteAccountSchema),
-    defaultValues: { password: "", confirm: "EXCLUIR" as const },
+    // Sem valor inicial em `confirm`: a palavra tem que ser digitada
+    defaultValues: { password: "" },
   });
 
   function onSubmit(values: DeleteAccountInput) {
     startTransition(async () => {
       try {
-        await deleteAccount(values);
+        await unwrap(deleteAccount(values));
         toast.success("Conta excluída");
         onDeleted();
       } catch (err) {
@@ -312,8 +368,9 @@ function DangerZone({ onDeleted }: { onDeleted: () => void }) {
             </DialogHeader>
 
             <div className="flex flex-col gap-2">
-              <Label className="text-sm text-foreground">Sua senha</Label>
+              <Label htmlFor="deletePassword" className="text-sm text-foreground">Sua senha</Label>
               <Input
+                id="deletePassword"
                 type="password"
                 {...register("password")}
                 className="bg-secondary/50"
@@ -324,10 +381,12 @@ function DangerZone({ onDeleted }: { onDeleted: () => void }) {
               )}
             </div>
             <div className="flex flex-col gap-2">
-              <Label className="text-sm text-foreground">
+              <Label htmlFor="deleteConfirm" className="text-sm text-foreground">
                 Digite <span className="font-mono text-rose-400">EXCLUIR</span> para confirmar
               </Label>
               <Input
+                id="deleteConfirm"
+                autoComplete="off"
                 {...register("confirm")}
                 className="bg-secondary/50"
                 placeholder="EXCLUIR"

@@ -1,27 +1,14 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Loader2, LogIn } from "lucide-react";
 import { toast } from "sonner";
 
+import { AuthNotice } from "@/src/components/auth-notice";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
-
-function VerifyToastHandler() {
-  const params = useSearchParams();
-  const verified = params.get("verified");
-
-  useEffect(() => {
-    if (verified === "ok") toast.success("Email verificado! Pode fazer login.");
-    else if (verified === "expired")
-      toast.error("Link expirado ou já usado. Faça login para reenviar.");
-    else if (verified === "invalid") toast.error("Link inválido.");
-  }, [verified]);
-
-  return null;
-}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -50,6 +37,8 @@ export default function LoginPage() {
       // Navega e força refresh do RSC para o middleware ler o cookie novo
       router.push("/main/dashboard");
       router.refresh();
+    } catch {
+      toast.error("Sem conexão com o servidor. Tente de novo.");
     } finally {
       setLoading(false);
     }
@@ -57,9 +46,7 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <Suspense fallback={null}>
-        <VerifyToastHandler />
-      </Suspense>
+      <AuthNotice />
       <div className="w-full max-w-md space-y-8 rounded-2xl border border-border bg-card p-8 shadow-lg">
         <div className="text-center">
           <h2 className="text-3xl font-bold text-foreground tracking-tight">
@@ -79,6 +66,7 @@ export default function LoginPage() {
               <Input
                 id="email"
                 type="email"
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -101,6 +89,7 @@ export default function LoginPage() {
               <Input
                 id="password"
                 type="password"
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required

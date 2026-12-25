@@ -7,18 +7,21 @@ import { rateLimit, getClientIp } from "@/src/lib/ratelimit";
 // com query param indicando o resultado (a página mostra um toast).
 export async function GET(request: Request) {
   const url = new URL(request.url);
+  // Atrás de proxy, a origem de request.url pode ser o endereço interno do servidor
+  const redirectTo = (result: "ok" | "expired" | "invalid") =>
+    NextResponse.redirect(new URL(`/login?verified=${result}`, process.env.APP_URL ?? url.origin));
 
   // Tokens são 256 bits aleatórios — brute force é impraticável, mas o rate-limit
   // por IP evita pegada gratuita no DB e abuso de redirect.
   const limit = await rateLimit(`verify-email:${getClientIp(request)}`, 30, 60 * 60_000);
   if (!limit.success) {
-    return NextResponse.redirect(new URL("/login?verified=invalid", url.origin));
+    return redirectTo("invalid");
   }
 
   const rawToken = url.searchParams.get("token");
 
   if (!rawToken) {
-    return NextResponse.redirect(new URL("/login?verified=invalid", url.origin));
+    return redirectTo("invalid");
   }
 
   const tokenHash = hashToken(rawToken);
@@ -28,7 +31,7 @@ export async function GET(request: Request) {
   });
 
   if (!record || record.usedAt || record.expiresAt < new Date()) {
-    return NextResponse.redirect(new URL("/login?verified=expired", url.origin));
+    return redirectTo("expired");
   }
 
   // Marca token como usado + carimba emailVerifiedAt no usuário (transação)
@@ -43,5 +46,5 @@ export async function GET(request: Request) {
     }),
   ]);
 
-  return NextResponse.redirect(new URL("/login?verified=ok", url.origin));
+  return redirectTo("ok");
 }

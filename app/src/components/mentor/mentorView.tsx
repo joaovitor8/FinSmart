@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/src/components/ui/button";
 import { askMentor, type MentorMessage } from "@/src/lib/actions/mentor";
+import { unwrap } from "@/src/lib/unwrap";
 import { cn } from "@/src/lib/utils";
 
 const SUGGESTIONS = [
@@ -20,10 +21,10 @@ export function MentorView() {
   const [input, setInput] = useState("");
   const [pending, startTransition] = useTransition();
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Mantém o chat rolado para o final
   useEffect(() => {
+    if (messages.length === 0) return;
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, pending]);
 
@@ -37,13 +38,15 @@ export function MentorView() {
 
     startTransition(async () => {
       try {
-        const { reply } = await askMentor(messages, trimmed);
+        // O servidor aceita até 20 mensagens. A lista alterna pergunta e resposta, então
+        // um corte par sempre começa por uma pergunta, como a API exige.
+        const { reply } = await unwrap(askMentor(messages.slice(-20), trimmed));
         setMessages([...newHistory, { role: "assistant", content: reply }]);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Erro ao consultar o mentor");
         // Remove a mensagem do usuário para ele poder editar e reenviar
         setMessages(messages);
-        setInput(trimmed);
+        setInput((draft) => draft || trimmed);
       }
     });
   }
@@ -56,7 +59,7 @@ export function MentorView() {
   }
 
   return (
-    <div className="flex flex-col gap-4 h-[calc(100vh-7rem)] lg:h-[calc(100vh-3rem)]">
+    <div className="flex flex-col gap-4 min-h-96 h-[calc(100dvh-13rem)] lg:h-[calc(100dvh-4rem)]">
       <div className="flex items-center gap-2">
         <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/15">
           <Sparkles className="h-4 w-4 text-emerald-400" />
@@ -74,6 +77,8 @@ export function MentorView() {
       {/* Lista de mensagens */}
       <div
         ref={scrollRef}
+        role="log"
+        aria-label="Conversa com o mentor"
         className="flex-1 overflow-y-auto rounded-xl border border-border bg-card"
       >
         {messages.length === 0 ? (
@@ -92,14 +97,14 @@ export function MentorView() {
       <div className="rounded-xl border border-border bg-card p-3">
         <div className="flex items-end gap-2">
           <textarea
-            ref={textareaRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
             placeholder="Pergunte sobre seus gastos, metas, orçamento..."
+            aria-label="Sua pergunta"
+            maxLength={2000}
             rows={1}
-            disabled={pending}
-            className="flex-1 resize-none bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none max-h-32"
+            className="flex-1 field-sizing-content py-2 resize-none bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none max-h-32"
           />
           <Button
             size="icon"
@@ -128,7 +133,7 @@ function EmptyState({
   disabled: boolean;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center h-full p-6 text-center">
+    <div className="flex flex-col items-center justify-center min-h-full p-6 text-center">
       <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/15 mb-3">
         <Sparkles className="h-6 w-6 text-emerald-400" />
       </div>
@@ -139,7 +144,7 @@ function EmptyState({
         Eu vejo suas entradas, saídas, orçamentos e metas. Pergunte qualquer coisa sobre o
         seu mês.
       </p>
-      <p className="text-[10px] text-muted-foreground/70 mb-5 max-w-sm">
+      <p className="text-[10px] text-muted-foreground mb-5 max-w-sm">
         Seu resumo financeiro do mês é enviado à Anthropic (Claude) para gerar a resposta.
         Não envie informações sensíveis nas perguntas.
       </p>
@@ -207,7 +212,7 @@ function TypingDots() {
   );
 }
 
-// Renderização leve de Markdown: parágrafos, listas com "- ", **negrito** e `código`.
+// Renderização leve de Markdown: parágrafos, listas com "- " e **negrito**.
 function MarkdownLite({ text }: { text: string }) {
   const blocks = parseBlocks(text);
   return (

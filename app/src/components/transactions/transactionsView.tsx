@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   ArrowDownRight,
@@ -41,53 +40,25 @@ import {
 } from "@/src/components/ui/table";
 import { ConfirmDialog } from "@/src/components/ui/confirm-dialog";
 
-import { AddTransaction } from "@/src/components/transactions/addTransaction";
-import { EditTransaction } from "@/src/components/transactions/editTransaction";
+import { Pager } from "@/src/components/ui/pager";
+import { TransactionFormSheet } from "@/src/components/transactions/transactionFormSheet";
 import { ImportTransactionsSheet } from "@/src/components/transactions/importTransactionsSheet";
 
 import { deleteTransaction } from "@/src/lib/actions/transactions";
 import { categoryIconMap, getCategoryColors } from "@/src/lib/constants";
 import { formatCurrency, formatDateBR } from "@/src/lib/format";
+import { periodRange, type Period } from "@/src/lib/period";
+import { unwrap } from "@/src/lib/unwrap";
 import type { CategoryDTO, TransactionDTO } from "@/src/lib/types";
 
 const ITEMS_PER_PAGE = 10;
-
-type Period = "all" | "30d" | "90d" | "thisMonth" | "lastMonth" | "thisYear";
 
 type Props = {
   transactions: TransactionDTO[];
   categories: CategoryDTO[];
 };
 
-// Intervalo de datas (UTC) baseado no período escolhido. null = sem limite.
-function periodRange(period: Period): { gte: Date | null; lt: Date | null } {
-  const now = new Date();
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
-  switch (period) {
-    case "30d":
-      return { gte: new Date(Date.now() - 30 * 86_400_000), lt: null };
-    case "90d":
-      return { gte: new Date(Date.now() - 90 * 86_400_000), lt: null };
-    case "thisMonth":
-      return {
-        gte: new Date(Date.UTC(y, m, 1)),
-        lt: new Date(Date.UTC(y, m + 1, 1)),
-      };
-    case "lastMonth":
-      return {
-        gte: new Date(Date.UTC(y, m - 1, 1)),
-        lt: new Date(Date.UTC(y, m, 1)),
-      };
-    case "thisYear":
-      return { gte: new Date(Date.UTC(y, 0, 1)), lt: null };
-    default:
-      return { gte: null, lt: null };
-  }
-}
-
 export function TransactionsView({ transactions, categories }: Props) {
-  const router = useRouter();
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | "INCOME" | "EXPENSE">("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -106,7 +77,7 @@ export function TransactionsView({ transactions, categories }: Props) {
 
   const filtered = useMemo(() => {
     const s = search.toLowerCase();
-    const { gte, lt } = periodRange(periodFilter);
+    const range = periodRange(periodFilter);
     return transactions.filter((t) => {
       const matchSearch =
         t.description.toLowerCase().includes(s) ||
@@ -114,7 +85,7 @@ export function TransactionsView({ transactions, categories }: Props) {
       const matchType = typeFilter === "all" || t.type === typeFilter;
       const matchCategory = categoryFilter === "all" || t.category.id === categoryFilter;
       const date = new Date(t.date);
-      const matchPeriod = (!gte || date >= gte) && (!lt || date < lt);
+      const matchPeriod = !range || (date >= range.start && date < range.end);
       return matchSearch && matchType && matchCategory && matchPeriod;
     });
   }, [transactions, search, typeFilter, categoryFilter, periodFilter]);
@@ -138,16 +109,20 @@ export function TransactionsView({ transactions, categories }: Props) {
   }, [filtered]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
-  const paginated = filtered.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
+  // Excluir o último item da última página deixaria `page` além do fim
+  const currentPage = Math.min(page, totalPages);
+  const paginated = filtered.slice(
+    (currentPage - 1) * ITEMS_PER_PAGE,
+    currentPage * ITEMS_PER_PAGE,
+  );
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
-      await deleteTransaction(deleteTarget.id);
+      await unwrap(deleteTransaction(deleteTarget.id));
       toast.success("Lançamento removido!");
-      router.refresh();
-    } catch {
-      toast.error("Erro ao excluir lançamento.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao excluir lançamento.");
     }
   };
 
@@ -183,23 +158,23 @@ export function TransactionsView({ transactions, categories }: Props) {
       </div>
 
       {/* Resumo do filtro atual */}
-      <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-xl border border-border bg-card p-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="flex items-center justify-between sm:block rounded-xl border border-border bg-card p-4">
           <p className="text-xs text-muted-foreground">Entradas</p>
-          <p className="text-base font-bold font-mono text-emerald-400 mt-1">
+          <p className="text-base font-bold font-mono text-emerald-400 sm:mt-1">
             {formatCurrency(totals.income)}
           </p>
         </div>
-        <div className="rounded-xl border border-border bg-card p-4">
+        <div className="flex items-center justify-between sm:block rounded-xl border border-border bg-card p-4">
           <p className="text-xs text-muted-foreground">Saídas</p>
-          <p className="text-base font-bold font-mono text-rose-400 mt-1">
+          <p className="text-base font-bold font-mono text-rose-400 sm:mt-1">
             {formatCurrency(totals.expense)}
           </p>
         </div>
-        <div className="rounded-xl border border-border bg-card p-4">
+        <div className="flex items-center justify-between sm:block rounded-xl border border-border bg-card p-4">
           <p className="text-xs text-muted-foreground">Saldo</p>
           <p
-            className={`text-base font-bold font-mono mt-1 ${
+            className={`text-base font-bold font-mono sm:mt-1 ${
               totals.balance >= 0 ? "text-foreground" : "text-rose-400"
             }`}
           >
@@ -212,7 +187,8 @@ export function TransactionsView({ transactions, categories }: Props) {
         <div className="relative flex-1 min-w-45 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Buscar descrição..."
+            placeholder="Buscar descrição ou categoria..."
+            aria-label="Buscar lançamentos"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -229,7 +205,7 @@ export function TransactionsView({ transactions, categories }: Props) {
             setPage(1);
           }}
         >
-          <SelectTrigger className="w-36 bg-card border-border">
+          <SelectTrigger aria-label="Filtrar por tipo" className="w-36 bg-card border-border">
             <SelectValue placeholder="Tipo" />
           </SelectTrigger>
           <SelectContent>
@@ -246,7 +222,7 @@ export function TransactionsView({ transactions, categories }: Props) {
             setPage(1);
           }}
         >
-          <SelectTrigger className="w-48 bg-card border-border">
+          <SelectTrigger aria-label="Filtrar por categoria" className="w-48 bg-card border-border">
             <SelectValue placeholder="Categoria" />
           </SelectTrigger>
           <SelectContent>
@@ -266,7 +242,7 @@ export function TransactionsView({ transactions, categories }: Props) {
             setPage(1);
           }}
         >
-          <SelectTrigger className="w-44 bg-card border-border">
+          <SelectTrigger aria-label="Filtrar por período" className="w-44 bg-card border-border">
             <SelectValue placeholder="Período" />
           </SelectTrigger>
           <SelectContent>
@@ -298,18 +274,26 @@ export function TransactionsView({ transactions, categories }: Props) {
             <Wallet className="h-7 w-7 text-muted-foreground" />
           </div>
           <h3 className="text-base font-semibold text-foreground mb-1">
-            Nenhum lançamento ainda
+            {hasActiveFilters ? "Nenhum lançamento encontrado" : "Nenhum lançamento ainda"}
           </h3>
           <p className="text-sm text-muted-foreground text-center max-w-xs mb-4">
-            Registre suas entradas e saídas para ver para onde seu dinheiro está indo.
+            {hasActiveFilters
+              ? "Nada corresponde aos filtros escolhidos."
+              : "Registre suas entradas e saídas para ver para onde seu dinheiro está indo."}
           </p>
-          <Button
-            onClick={() => setAddOpen(true)}
-            className="bg-emerald-500 text-background hover:bg-emerald-600 font-semibold"
-          >
-            <Plus className="h-4 w-4 mr-2" />
-            Novo Lançamento
-          </Button>
+          {hasActiveFilters ? (
+            <Button variant="outline" onClick={clearFilters}>
+              Limpar filtros
+            </Button>
+          ) : (
+            <Button
+              onClick={() => setAddOpen(true)}
+              className="bg-emerald-500 text-background hover:bg-emerald-600 font-semibold"
+            >
+              <Plus className="h-4 w-4 mr-2" />
+              Novo Lançamento
+            </Button>
+          )}
         </div>
       ) : (
         <div className="rounded-xl border border-border bg-card overflow-hidden">
@@ -320,10 +304,10 @@ export function TransactionsView({ transactions, categories }: Props) {
                   <TableHead className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
                     Descrição
                   </TableHead>
-                  <TableHead className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                  <TableHead className="hidden sm:table-cell text-xs font-medium text-muted-foreground uppercase tracking-wider">
                     Categoria
                   </TableHead>
-                  <TableHead className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                  <TableHead className="hidden sm:table-cell text-xs font-medium text-muted-foreground uppercase tracking-wider">
                     Data
                   </TableHead>
                   <TableHead className="text-xs font-medium text-muted-foreground uppercase tracking-wider text-right">
@@ -345,19 +329,23 @@ export function TransactionsView({ transactions, categories }: Props) {
                     >
                       <TableCell>
                         <div className="flex items-center gap-3">
-                          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-secondary">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary">
                             {isIncome ? (
                               <ArrowUpRight className="h-4 w-4 text-emerald-400" />
                             ) : (
                               <ArrowDownRight className="h-4 w-4 text-rose-400" />
                             )}
                           </div>
-                          <span className="font-medium text-foreground">
-                            {t.description}
-                          </span>
+                          <div>
+                            <p className="font-medium text-foreground">{t.description}</p>
+                            {/* No celular as colunas de categoria e data somem */}
+                            <p className="sm:hidden text-xs text-muted-foreground mt-0.5">
+                              {t.category.name} · {formatDateBR(t.date)}
+                            </p>
+                          </div>
                         </div>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="hidden sm:table-cell">
                         <span
                           className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-md ${colors.badge}`}
                         >
@@ -365,11 +353,11 @@ export function TransactionsView({ transactions, categories }: Props) {
                           {t.category.name}
                         </span>
                       </TableCell>
-                      <TableCell className="text-muted-foreground text-sm">
+                      <TableCell className="hidden sm:table-cell text-muted-foreground text-sm">
                         {formatDateBR(t.date)}
                       </TableCell>
                       <TableCell
-                        className={`text-right font-semibold font-mono ${
+                        className={`text-right font-semibold font-mono whitespace-nowrap ${
                           isIncome ? "text-emerald-400" : "text-rose-400"
                         }`}
                       >
@@ -416,39 +404,20 @@ export function TransactionsView({ transactions, categories }: Props) {
         </div>
       )}
 
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between border-t border-border px-4 py-3">
-          <p className="text-xs text-muted-foreground">
-            {filtered.length} lançamento(s)
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className="h-8 border-border bg-card text-foreground"
-            >
-              Anterior
-            </Button>
-            <span className="text-xs text-muted-foreground px-2">
-              {page} de {totalPages}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page === totalPages}
-              className="h-8 border-border bg-card text-foreground"
-            >
-              Próximo
-            </Button>
-          </div>
-        </div>
-      )}
+      <Pager
+        page={currentPage}
+        totalPages={totalPages}
+        onChange={setPage}
+        summary={`${filtered.length} lançamento(s)`}
+      />
 
-      <AddTransaction open={addOpen} onOpenChange={setAddOpen} categories={categories} />
-      <EditTransaction
+      <TransactionFormSheet
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        transaction={null}
+        categories={categories}
+      />
+      <TransactionFormSheet
         open={editOpen}
         onOpenChange={setEditOpen}
         transaction={editTarget}

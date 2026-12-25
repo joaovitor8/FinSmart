@@ -52,6 +52,12 @@ function baseLayout(title: string, body: string): string {
 </html>`;
 }
 
+// O SDK da Resend devolve falhas em `error` em vez de lançar.
+async function send(to: string, subject: string, html: string): Promise<void> {
+  const { error } = await getResend().emails.send({ from: getFrom(), to, subject, html });
+  if (error) throw new Error(`Resend: ${error.message}`);
+}
+
 export async function sendVerificationEmail(input: {
   to: string;
   name: string | null;
@@ -75,12 +81,7 @@ export async function sendVerificationEmail(input: {
     </p>
   `);
 
-  await getResend().emails.send({
-    from: getFrom(),
-    to: input.to,
-    subject: "Confirme seu email — FinSmart",
-    html,
-  });
+  await send(input.to, "Confirme seu email — FinSmart", html);
 }
 
 export async function sendPasswordResetEmail(input: {
@@ -109,10 +110,5 @@ export async function sendPasswordResetEmail(input: {
     </p>
   `);
 
-  await getResend().emails.send({
-    from: getFrom(),
-    to: input.to,
-    subject: "Redefinir senha — FinSmart",
-    html,
-  });
+  await send(input.to, "Redefinir senha — FinSmart", html);
 }

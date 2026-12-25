@@ -11,6 +11,7 @@ import {
   YAxis,
 } from "recharts";
 
+import { chartAxis, chartGrid, chartTooltip, formatAxisCurrency } from "@/src/lib/chart";
 import { formatCurrency } from "@/src/lib/format";
 import type { MonthlyPoint } from "@/src/lib/actions/reports";
 
@@ -26,36 +27,20 @@ export function MonthlyBarChart({ data }: { data: MonthlyPoint[] }) {
 
   return (
     <ResponsiveContainer width="100%" height={280}>
-      <BarChart data={data} margin={{ top: 8, right: 8, left: -10, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="hsl(0 0% 18%)" vertical={false} />
-        <XAxis
-          dataKey="monthLabel"
-          stroke="hsl(0 0% 60%)"
-          tick={{ fontSize: 11 }}
-          tickLine={false}
-          axisLine={false}
-        />
-        <YAxis
-          stroke="hsl(0 0% 60%)"
-          tick={{ fontSize: 11 }}
-          tickLine={false}
-          axisLine={false}
-          tickFormatter={(v) => `R$ ${Math.round(Number(v) / 1000)}k`}
-        />
+      <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+        <CartesianGrid {...chartGrid} />
+        <XAxis dataKey="monthLabel" {...chartAxis} />
+        <YAxis {...chartAxis} width="auto" tickFormatter={formatAxisCurrency} />
         <Tooltip
-          contentStyle={{
-            backgroundColor: "hsl(0 0% 9%)",
-            border: "1px solid hsl(0 0% 15%)",
-            borderRadius: 8,
-            fontSize: 12,
-          }}
+          {...chartTooltip}
           formatter={(value, name) => [formatCurrency(Number(value)), String(name)]}
-          cursor={{ fill: "hsl(0 0% 100% / 0.04)" }}
+          cursor={{ fill: "var(--color-muted)", opacity: 0.5 }}
         />
         <Legend
           wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
           iconType="circle"
           iconSize={8}
+          formatter={(name) => <span className="text-muted-foreground">{name}</span>}
         />
         <Bar dataKey="income" name="Entradas" fill="#34d399" radius={[4, 4, 0, 0]} />
         <Bar dataKey="expense" name="Saídas" fill="#fb7185" radius={[4, 4, 0, 0]} />

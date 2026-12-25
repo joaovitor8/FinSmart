@@ -1,53 +1,46 @@
-"use client";
-
 import Link from "next/link";
-import { Bot, TrendingUp, Wallet } from "lucide-react";
+import { Bot, Target, TrendingUp, Wallet } from "lucide-react";
 
 import { Button } from "@/src/components/ui/button";
-import { useAuth } from "@/src/contexts/AuthContext";
+import { getSession } from "@/src/lib/auth-server";
 
-export default function Home() {
-  const { user } = useAuth();
+export default async function Home() {
+  const loggedIn = (await getSession()) !== null;
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      <header className="sticky top-0 z-50 w-full border-b border-zinc-800 bg-background/80 backdrop-blur-sm">
+      <header className="sticky top-0 z-50 w-full border-b border-border bg-background/80 backdrop-blur-sm">
         <div className="container mx-auto flex h-16 items-center justify-between px-4 md:px-6">
           <div className="flex items-center gap-2">
             <div className="h-8 w-8 rounded-lg bg-emerald-500 flex items-center justify-center">
-              <Bot className="h-5 w-5 text-zinc-950" />
+              <Bot className="h-5 w-5 text-background" />
             </div>
-            <span className="text-xl font-bold tracking-tight text-white">
+            <span className="text-lg sm:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
               FinSmart <span className="text-emerald-500">AI</span>
             </span>
           </div>
 
-          <nav className="flex items-center gap-4">
-            {!user ? (
+          <nav className="flex items-center sm:gap-4">
+            {!loggedIn ? (
               <>
-                <Link href="/login">
-                  <Button
-                    variant="ghost"
-                    className="text-zinc-300 hover:text-white hover:bg-zinc-800"
-                  >
-                    Entrar
-                  </Button>
-                </Link>
-                <Link href="/register">
-                  <Button className="bg-emerald-500 hover:bg-emerald-600 text-zinc-950 font-bold shadow-[0_0_15px_rgba(16,185,129,0.3)]">
-                    Começar Grátis
-                  </Button>
-                </Link>
+                <Button asChild variant="ghost" className="text-muted-foreground">
+                  <Link href="/login">Entrar</Link>
+                </Button>
+                <Button
+                  asChild
+                  className="bg-emerald-500 hover:bg-emerald-600 text-background font-bold shadow-[0_0_15px_rgba(16,185,129,0.3)]"
+                >
+                  <Link href="/register">Começar Grátis</Link>
+                </Button>
               </>
             ) : (
-              <Link href="/main/dashboard">
-                <Button
-                  variant="ghost"
-                  className="text-emerald-500 hover:text-emerald-400 hover:bg-zinc-800 font-medium"
-                >
-                  Meu Dashboard
-                </Button>
-              </Link>
+              <Button
+                asChild
+                variant="ghost"
+                className="text-emerald-500 hover:text-emerald-400 font-medium"
+              >
+                <Link href="/main/dashboard">Meu Dashboard</Link>
+              </Button>
             )}
           </nav>
         </div>
@@ -67,30 +60,28 @@ export default function Home() {
             </span>
           </h1>
 
-          <p className="max-w-2xl leading-normal text-zinc-400 sm:text-xl sm:leading-8">
+          <p className="max-w-2xl leading-normal text-muted-foreground sm:text-xl sm:leading-8">
             Registre entradas e saídas, acompanhe assinaturas e veja seu progresso em
             metas — tudo em um lugar só, sem planilha.
           </p>
 
           <div className="flex flex-col gap-4 sm:flex-row">
-            {!user ? (
-              <Link href="/register">
-                <Button
-                  size="lg"
-                  className="bg-emerald-500 hover:bg-emerald-600 text-zinc-950 font-bold text-lg h-12 px-8"
-                >
-                  Criar Conta Grátis
-                </Button>
-              </Link>
+            {!loggedIn ? (
+              <Button
+                asChild
+                size="lg"
+                className="bg-emerald-500 hover:bg-emerald-600 text-background font-bold text-lg h-12 px-8"
+              >
+                <Link href="/register">Criar Conta Grátis</Link>
+              </Button>
             ) : (
-              <Link href="/main/dashboard">
-                <Button
-                  size="lg"
-                  className="bg-emerald-500 hover:bg-emerald-600 text-zinc-950 font-bold text-lg h-12 px-8"
-                >
-                  Ir para Dashboard
-                </Button>
-              </Link>
+              <Button
+                asChild
+                size="lg"
+                className="bg-emerald-500 hover:bg-emerald-600 text-background font-bold text-lg h-12 px-8"
+              >
+                <Link href="/main/dashboard">Ir para Dashboard</Link>
+              </Button>
             )}
           </div>
         </section>
@@ -108,7 +99,7 @@ export default function Home() {
               text="Centralize Netflix, Spotify, internet, aluguel — descubra quanto sai automaticamente todo mês."
             />
             <Feature
-              icon={<Bot className="h-6 w-6 text-emerald-500" />}
+              icon={<Target className="h-6 w-6 text-emerald-500" />}
               title="Metas que se cumprem"
               text="Defina um alvo, vá juntando aos poucos e acompanhe o progresso com gráficos claros."
             />
@@ -116,23 +107,25 @@ export default function Home() {
         </section>
       </main>
 
-      <footer className="border-t border-zinc-800 bg-zinc-950 py-8">
+      <footer className="border-t border-border py-8">
         <div className="container mx-auto px-4 flex flex-col md:flex-row justify-between items-center gap-4">
-          <p className="text-sm text-zinc-500">
+          <p className="text-sm text-muted-foreground">
             © 2026 FinSmart. Desenvolvido para portfólio.
           </p>
           <div className="flex gap-4">
             <a
               href="https://github.com/joaovitor8"
               target="_blank"
-              className="text-sm text-zinc-500 hover:text-emerald-500"
+              rel="noreferrer"
+              className="text-sm text-muted-foreground hover:text-emerald-500"
             >
               GitHub
             </a>
             <a
               href="https://www.linkedin.com/in/joaovitorezequiel/"
               target="_blank"
-              className="text-sm text-zinc-500 hover:text-emerald-500"
+              rel="noreferrer"
+              className="text-sm text-muted-foreground hover:text-emerald-500"
             >
               LinkedIn
             </a>
@@ -153,12 +146,12 @@ function Feature({
   text: string;
 }) {
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-6 hover:border-emerald-500/50 transition-colors duration-300">
+    <div className="rounded-xl border border-border bg-secondary/30 p-6 hover:border-emerald-500/50 transition-colors duration-300">
       <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-lg bg-emerald-500/10">
         {icon}
       </div>
-      <h3 className="mb-2 text-xl font-bold text-white">{title}</h3>
-      <p className="text-zinc-400">{text}</p>
+      <h3 className="mb-2 text-xl font-bold text-foreground">{title}</h3>
+      <p className="text-muted-foreground">{text}</p>
     </div>
   );
 }

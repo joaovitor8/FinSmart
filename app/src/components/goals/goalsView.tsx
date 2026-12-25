@@ -1,20 +1,19 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Target } from "lucide-react";
+import { Loader2, Plus, Pencil, Trash2, Target } from "lucide-react";
 
 import { Button } from "@/src/components/ui/button";
 import { Progress } from "@/src/components/ui/progress";
 import { Input } from "@/src/components/ui/input";
 import { ConfirmDialog } from "@/src/components/ui/confirm-dialog";
-import { NewGoal } from "@/src/components/goals/addGoal";
-import { EditGoal } from "@/src/components/goals/editGoal";
+import { GoalFormSheet } from "@/src/components/goals/goalFormSheet";
 
 import { goalIconMap, goalColorClasses } from "@/src/lib/constants";
 import { addToGoalProgress, deleteGoal } from "@/src/lib/actions/goals";
 import { formatCurrency } from "@/src/lib/format";
+import { unwrap } from "@/src/lib/unwrap";
 import type { GoalDTO } from "@/src/lib/types";
 
 type Props = {
@@ -22,40 +21,41 @@ type Props = {
 };
 
 export function GoalsView({ goals }: Props) {
-  const router = useRouter();
   const [addAmounts, setAddAmounts] = useState<Record<string, string>>({});
+  const [addingId, setAddingId] = useState<string | null>(null);
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [goalToEdit, setGoalToEdit] = useState<GoalDTO | null>(null);
   const [goalToDelete, setGoalToDelete] = useState<GoalDTO | null>(null);
 
-  const handleAdd = async (goalId: string) => {
-    const amountString = addAmounts[goalId];
-    const amount = parseFloat(amountString);
-    if (isNaN(amount) || amount <= 0) return;
+  const handleAdd = async (event: FormEvent, goalId: string) => {
+    event.preventDefault();
+    const amount = parseFloat(addAmounts[goalId]);
+    if (addingId || isNaN(amount) || amount <= 0) return;
 
+    setAddingId(goalId);
     try {
-      await addToGoalProgress(goalId, { amount });
+      await unwrap(addToGoalProgress(goalId, { amount }));
       toast.success("Valor adicionado!");
       setAddAmounts((prev) => {
         const next = { ...prev };
         delete next[goalId];
         return next;
       });
-      router.refresh();
-    } catch {
-      toast.error("Erro ao atualizar progresso.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao atualizar progresso.");
+    } finally {
+      setAddingId(null);
     }
   };
 
   const handleDelete = async () => {
     if (!goalToDelete) return;
     try {
-      await deleteGoal(goalToDelete.id);
+      await unwrap(deleteGoal(goalToDelete.id));
       toast.success("Meta excluída!");
-      router.refresh();
-    } catch {
-      toast.error("Erro ao excluir meta.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao excluir meta.");
     }
   };
 
@@ -80,8 +80,8 @@ export function GoalsView({ goals }: Props) {
         </Button>
       </div>
 
-      <NewGoal open={isSheetOpen} onOpenChange={setIsSheetOpen} />
-      <EditGoal open={isEditOpen} onOpenChange={setIsEditOpen} goal={goalToEdit} />
+      <GoalFormSheet open={isSheetOpen} onOpenChange={setIsSheetOpen} goal={null} />
+      <GoalFormSheet open={isEditOpen} onOpenChange={setIsEditOpen} goal={goalToEdit} />
       <ConfirmDialog
         open={!!goalToDelete}
         onOpenChange={(v) => !v && setGoalToDelete(null)}
@@ -125,7 +125,7 @@ export function GoalsView({ goals }: Props) {
             return (
               <div
                 key={goal.id}
-                className={`group rounded-xl border border-border bg-card p-6 transition-all duration-300 ${colors.border} hover:shadow-lg`}
+                className={`rounded-xl border border-border bg-card p-6 transition-all duration-300 ${colors.border} hover:shadow-lg`}
               >
                 <div className="flex items-start justify-between mb-5">
                   <div className="flex items-center gap-3">
@@ -139,7 +139,9 @@ export function GoalsView({ goals }: Props) {
                         {goal.name}
                       </h3>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        Faltam {formatCurrency(remaining)}
+                        {remaining > 0
+                          ? `Faltam ${formatCurrency(remaining)}`
+                          : "Meta concluída!"}
                       </p>
                     </div>
                   </div>
@@ -149,6 +151,7 @@ export function GoalsView({ goals }: Props) {
                 </div>
 
                 <Progress
+                  aria-label={`Progresso de ${goal.name}`}
                   value={percentage}
                   className={`h-2.5 bg-secondary mb-4 ${colors.progress}`}
                 />
@@ -168,9 +171,13 @@ export function GoalsView({ goals }: Props) {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <form
+                  onSubmit={(e) => handleAdd(e, goal.id)}
+                  className="flex items-center gap-2"
+                >
                   <Input
                     type="number"
+                    aria-label={`Valor a adicionar em ${goal.name}`}
                     step="0.01"
                     min="0.01"
                     placeholder="R$ 0,00"
@@ -181,23 +188,29 @@ export function GoalsView({ goals }: Props) {
                     className="bg-secondary/50 border-border text-sm font-mono h-9"
                   />
                   <Button
-                    onClick={() => handleAdd(goal.id)}
+                    type="submit"
                     disabled={
-                      !addAmounts[goal.id] || parseFloat(addAmounts[goal.id]) <= 0
+                      addingId !== null ||
+                      !addAmounts[goal.id] ||
+                      parseFloat(addAmounts[goal.id]) <= 0
                     }
                     size="sm"
                     className="bg-emerald-500 text-background hover:bg-emerald-600 font-medium h-9 px-4 shrink-0"
                     aria-label="Adicionar valor"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    {addingId === goal.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
                   </Button>
-                </div>
+                </form>
 
-                <div className="flex items-center justify-end gap-1 mt-4 opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="flex items-center justify-end gap-1 mt-4">
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7 text-zinc-400 hover:text-white"
+                    className="h-7 w-7 text-muted-foreground hover:text-foreground"
                     onClick={() => {
                       setGoalToEdit(goal);
                       setIsEditOpen(true);
@@ -209,7 +222,7 @@ export function GoalsView({ goals }: Props) {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7 text-zinc-400 hover:text-rose-500"
+                    className="h-7 w-7 text-muted-foreground hover:text-rose-500"
                     onClick={() => setGoalToDelete(goal)}
                     aria-label="Excluir meta"
                   >

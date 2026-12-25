@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useEffect } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
@@ -26,56 +27,61 @@ import {
 import { CategorySelect } from "@/src/components/categories/categorySelect";
 
 import { monthlyFeeSchema, type MonthlyFeeInput } from "@/src/lib/schemas";
-import { createMonthlyFee } from "@/src/lib/actions/monthlyFees";
-import type { CategoryDTO } from "@/src/lib/types";
+import { createMonthlyFee, updateMonthlyFee } from "@/src/lib/actions/monthlyFees";
+import { dateToInput } from "@/src/lib/format";
+import { unwrap } from "@/src/lib/unwrap";
+import type { CategoryDTO, MonthlyFeeDTO } from "@/src/lib/types";
 
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  fee: MonthlyFeeDTO | null; // null = criar; preenchido = editar
   categories: CategoryDTO[];
 };
 
-export function AddMonthlyFees({ open, onOpenChange, categories }: Props) {
-  const [loading, setLoading] = useState(false);
-
+export function MonthlyFeeFormSheet({ open, onOpenChange, fee, categories }: Props) {
   const {
     register,
     handleSubmit,
     reset,
     setValue,
-    watch,
-    formState: { errors },
-  } = useForm<MonthlyFeeInput>({
+    control,
+    formState: { errors, isSubmitting },
+  } = useForm<z.input<typeof monthlyFeeSchema>, unknown, MonthlyFeeInput>({
     resolver: zodResolver(monthlyFeeSchema),
-    defaultValues: {
-      name: "",
-      amount: 0,
-      categoryId: "",
-      frequency: "Mensal",
-      date: "",
-    },
+    defaultValues: { name: "", amount: "", categoryId: "", frequency: "Mensal", date: "" },
   });
 
-  const categoryId = watch("categoryId");
-  const frequency = watch("frequency");
+  useEffect(() => {
+    if (fee && open) {
+      reset({
+        name: fee.name,
+        amount: fee.amount,
+        categoryId: fee.category.id,
+        frequency: fee.frequency as MonthlyFeeInput["frequency"],
+        date: dateToInput(fee.date),
+      });
+    }
+  }, [fee, open, reset]);
+
+  const [categoryId, frequency] = useWatch({ control, name: ["categoryId", "frequency"] });
 
   // Mensalidade é sempre saída: só EXPENSE + BOTH
-  const visibleCategories = useMemo(
-    () => categories.filter((c) => c.type === "EXPENSE" || c.type === "BOTH"),
-    [categories],
-  );
+  const visibleCategories = categories.filter((c) => c.type !== "INCOME");
 
   const onSubmit = async (data: MonthlyFeeInput) => {
-    setLoading(true);
     try {
-      await createMonthlyFee(data);
-      toast.success("Mensalidade salva!");
-      reset();
+      if (fee) {
+        await unwrap(updateMonthlyFee(fee.id, data));
+        toast.success("Mensalidade atualizada!");
+      } else {
+        await unwrap(createMonthlyFee(data));
+        toast.success("Mensalidade salva!");
+        reset();
+      }
       onOpenChange(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao salvar.");
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -83,17 +89,21 @@ export function AddMonthlyFees({ open, onOpenChange, categories }: Props) {
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="bg-card border-border w-full sm:max-w-lg overflow-y-auto">
         <SheetHeader className="mb-6">
-          <SheetTitle className="text-foreground text-lg">Nova Mensalidade</SheetTitle>
+          <SheetTitle className="text-foreground text-lg">
+            {fee ? "Editar Mensalidade" : "Nova Mensalidade"}
+          </SheetTitle>
           <SheetDescription className="text-muted-foreground">
-            Adicione uma nova assinatura ou conta fixa ao seu controle.
+            {fee
+              ? "Altere os dados da sua assinatura ou conta fixa."
+              : "Adicione uma nova assinatura ou conta fixa ao seu controle."}
           </SheetDescription>
         </SheetHeader>
 
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5 px-2">
           <div className="flex flex-col gap-2">
-            <Label htmlFor="name">Serviço / Nome</Label>
+            <Label htmlFor="fee-name">Serviço / Nome</Label>
             <Input
-              id="name"
+              id="fee-name"
               placeholder="Ex: Netflix, Internet, Academia..."
               {...register("name")}
               className="bg-secondary/50 border-border"
@@ -102,9 +112,9 @@ export function AddMonthlyFees({ open, onOpenChange, categories }: Props) {
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor="amount">Valor (R$)</Label>
+            <Label htmlFor="fee-amount">Valor (R$)</Label>
             <Input
-              id="amount"
+              id="fee-amount"
               type="number"
               step="0.01"
               min="0.01"
@@ -112,29 +122,32 @@ export function AddMonthlyFees({ open, onOpenChange, categories }: Props) {
               {...register("amount")}
               className="bg-secondary/50 border-border font-mono"
             />
-            {errors.amount && <span className="text-xs text-rose-400">{errors.amount.message}</span>}
+            {errors.amount && (
+              <span className="text-xs text-rose-400">{errors.amount.message}</span>
+            )}
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
-            <div className="flex flex-col gap-2">
-              <Label>Categoria</Label>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="flex flex-col gap-2 min-w-0">
+              <Label htmlFor="fee-category">Categoria</Label>
               <CategorySelect
+                id="fee-category"
                 categories={visibleCategories}
                 value={categoryId}
-                onChange={(id) => setValue("categoryId", id)}
+                onChange={(id) => setValue("categoryId", id, { shouldValidate: true })}
               />
               {errors.categoryId && (
                 <span className="text-xs text-rose-400">{errors.categoryId.message}</span>
               )}
             </div>
 
-            <div className="flex flex-col gap-2">
-              <Label>Frequência</Label>
+            <div className="flex flex-col gap-2 min-w-0">
+              <Label htmlFor="fee-frequency">Frequência</Label>
               <Select
                 value={frequency}
                 onValueChange={(v) => setValue("frequency", v as MonthlyFeeInput["frequency"])}
               >
-                <SelectTrigger className="bg-secondary/50 border-border">
+                <SelectTrigger id="fee-frequency" className="bg-secondary/50 border-border">
                   <SelectValue placeholder="Selecione" />
                 </SelectTrigger>
                 <SelectContent>
@@ -144,10 +157,10 @@ export function AddMonthlyFees({ open, onOpenChange, categories }: Props) {
               </Select>
             </div>
 
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="date">Data</Label>
+            <div className="flex flex-col gap-2 min-w-0">
+              <Label htmlFor="fee-date">Data</Label>
               <Input
-                id="date"
+                id="fee-date"
                 type="date"
                 {...register("date")}
                 className="bg-secondary/50 border-border"
@@ -158,14 +171,16 @@ export function AddMonthlyFees({ open, onOpenChange, categories }: Props) {
 
           <Button
             type="submit"
-            disabled={loading}
+            disabled={isSubmitting}
             className="w-full bg-emerald-500 text-background hover:bg-emerald-600 font-semibold h-11 shadow-lg shadow-emerald-500/20 mt-2"
           >
-            {loading ? (
+            {isSubmitting ? (
               <>
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                 Salvando...
               </>
+            ) : fee ? (
+              "Salvar Alterações"
             ) : (
               "Salvar Mensalidade"
             )}

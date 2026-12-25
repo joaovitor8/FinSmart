@@ -13,14 +13,11 @@ import { BalanceLineChart } from "@/src/components/reports/balanceLineChart";
 import { ExportButton } from "@/src/components/reports/exportButton";
 import { MonthlyBarChart } from "@/src/components/reports/monthlyBarChart";
 import { PeriodFilter } from "@/src/components/reports/periodFilter";
+import { Kpi } from "@/src/components/ui/kpi";
 
 import { categoryIconMap, getCategoryColors } from "@/src/lib/constants";
 import { formatCurrency } from "@/src/lib/format";
-import type {
-  CategoryTotalDTO,
-  MonthlyPoint,
-  ReportsData,
-} from "@/src/lib/actions/reports";
+import type { CategoryTotalDTO, ReportsData } from "@/src/lib/actions/reports";
 
 export function ReportsView({ data }: { data: ReportsData }) {
   const { series, topExpenseCategories, topIncomeCategories, insights, period } = data;
@@ -36,14 +33,14 @@ export function ReportsView({ data }: { data: ReportsData }) {
             Análise dos últimos {period.months} meses
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <PeriodFilter current={period.months} />
           <ExportButton months={period.months} />
         </div>
       </div>
 
       {/* KPIs agregados */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <Kpi
           label="Entradas no período"
           value={formatCurrency(insights.totalIncome)}
@@ -133,37 +130,19 @@ export function ReportsView({ data }: { data: ReportsData }) {
 
       {/* Top categorias */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <CategoryRanking title="Top saídas" data={topExpenseCategories} tone="expense" />
-        <CategoryRanking title="Top entradas" data={topIncomeCategories} tone="income" />
+        <CategoryRanking
+          title="Top saídas"
+          data={topExpenseCategories}
+          total={insights.totalExpense}
+          tone="expense"
+        />
+        <CategoryRanking
+          title="Top entradas"
+          data={topIncomeCategories}
+          total={insights.totalIncome}
+          tone="income"
+        />
       </div>
-    </div>
-  );
-}
-
-function Kpi({
-  label,
-  value,
-  icon,
-  accent,
-}: {
-  label: string;
-  value: string;
-  icon: React.ReactNode;
-  accent?: string;
-}) {
-  return (
-    <div className="rounded-xl border border-border bg-card p-5">
-      <div className="flex items-center justify-between mb-3">
-        <p className="text-xs text-muted-foreground uppercase tracking-wider">{label}</p>
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondary">
-          {icon}
-        </div>
-      </div>
-      <p
-        className={`text-xl lg:text-2xl font-bold font-mono tracking-tight ${accent ?? "text-foreground"}`}
-      >
-        {value}
-      </p>
     </div>
   );
 }
@@ -193,13 +172,14 @@ function InsightRow({
 function CategoryRanking({
   title,
   data,
+  total,
   tone,
 }: {
   title: string;
   data: CategoryTotalDTO[];
+  total: number; // do período inteiro, não só das categorias listadas
   tone: "income" | "expense";
 }) {
-  const total = data.reduce((acc, d) => acc + d.total, 0);
   const fallback = tone === "income" ? "Sem entradas no período" : "Sem saídas no período";
 
   return (
@@ -251,6 +231,3 @@ function CategoryRanking({
     </div>
   );
 }
-
-// Tipos só pra deixar explícito o que é Server-only
-export type { MonthlyPoint, ReportsData };

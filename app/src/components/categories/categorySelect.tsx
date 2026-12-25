@@ -11,6 +11,7 @@ import { categoryIconMap, getCategoryColors } from "@/src/lib/constants";
 import type { CategoryDTO } from "@/src/lib/types";
 
 type Props = {
+  id?: string;
   categories: CategoryDTO[];
   value: string;
   onChange: (id: string) => void;
@@ -20,6 +21,7 @@ type Props = {
 
 // Select reaproveitado: lista categorias com ícone colorido + nome.
 export function CategorySelect({
+  id,
   categories,
   value,
   onChange,
@@ -28,7 +30,7 @@ export function CategorySelect({
 }: Props) {
   return (
     <Select value={value} onValueChange={onChange} disabled={disabled}>
-      <SelectTrigger className="bg-secondary/50 border-border">
+      <SelectTrigger id={id} className="bg-secondary/50 border-border">
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>

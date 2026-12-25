@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
@@ -32,6 +33,8 @@ import {
   categoryColorMap,
 } from "@/src/lib/constants";
 import { createCategory, updateCategory } from "@/src/lib/actions/categories";
+import { unwrap } from "@/src/lib/unwrap";
+import { useWhileOpen } from "@/src/lib/use-while-open";
 import type { CategoryDTO } from "@/src/lib/types";
 
 type Props = {
@@ -40,7 +43,8 @@ type Props = {
   category: CategoryDTO | null; // null = criar; preenchido = editar
 };
 
-export function CategoryFormSheet({ open, onOpenChange, category }: Props) {
+export function CategoryFormSheet({ open, onOpenChange, category: target }: Props) {
+  const category = useWhileOpen(open, target);
   const [loading, setLoading] = useState(false);
   const isEdit = !!category;
 
@@ -49,9 +53,9 @@ export function CategoryFormSheet({ open, onOpenChange, category }: Props) {
     handleSubmit,
     reset,
     setValue,
-    watch,
+    control,
     formState: { errors },
-  } = useForm<CategoryInput>({
+  } = useForm<z.input<typeof categorySchema>, unknown, CategoryInput>({
     resolver: zodResolver(categorySchema),
     defaultValues: { name: "", icon: "sparkles", color: "emerald", type: "EXPENSE" },
   });
@@ -71,18 +75,16 @@ export function CategoryFormSheet({ open, onOpenChange, category }: Props) {
     }
   }, [category, open, reset]);
 
-  const icon = watch("icon");
-  const color = watch("color");
-  const type = watch("type");
+  const [icon, color, type] = useWatch({ control, name: ["icon", "color", "type"] });
 
   const onSubmit = async (data: CategoryInput) => {
     setLoading(true);
     try {
       if (isEdit && category) {
-        await updateCategory(category.id, data);
+        await unwrap(updateCategory(category.id, data));
         toast.success("Categoria atualizada!");
       } else {
-        await createCategory(data);
+        await unwrap(createCategory(data));
         toast.success("Categoria criada!");
       }
       onOpenChange(false);
@@ -120,12 +122,12 @@ export function CategoryFormSheet({ open, onOpenChange, category }: Props) {
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label>Tipo</Label>
+            <Label htmlFor="cat-type">Tipo</Label>
             <Select
               value={type}
               onValueChange={(v) => setValue("type", v as CategoryInput["type"])}
             >
-              <SelectTrigger className="bg-secondary/50 border-border">
+              <SelectTrigger id="cat-type" className="bg-secondary/50 border-border">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -137,8 +139,9 @@ export function CategoryFormSheet({ open, onOpenChange, category }: Props) {
           </div>
 
           <div className="flex flex-col gap-3">
-            <Label>Ícone</Label>
+            <Label id="cat-icon-label">Ícone</Label>
             <RadioGroup
+              aria-labelledby="cat-icon-label"
               value={icon}
               onValueChange={(v) => setValue("icon", v)}
               className="grid grid-cols-5 gap-2"
@@ -146,7 +149,7 @@ export function CategoryFormSheet({ open, onOpenChange, category }: Props) {
               {categoryIconCatalog.map((item) => (
                 <label
                   key={item.value}
-                  className={`flex items-center justify-center rounded-lg border p-2 cursor-pointer h-12 hover:bg-secondary/80 ${
+                  className={`flex items-center justify-center rounded-lg border p-2 cursor-pointer h-12 hover:bg-secondary/80 has-focus-visible:ring-2 has-focus-visible:ring-ring ${
                     icon === item.value
                       ? "border-emerald-500 bg-emerald-500/10 text-emerald-400"
                       : "border-border bg-secondary/30 text-muted-foreground"
@@ -162,8 +165,9 @@ export function CategoryFormSheet({ open, onOpenChange, category }: Props) {
           </div>
 
           <div className="flex flex-col gap-3">
-            <Label>Cor</Label>
+            <Label id="cat-color-label">Cor</Label>
             <RadioGroup
+              aria-labelledby="cat-color-label"
               value={color}
               onValueChange={(v) => setValue("color", v)}
               className="flex flex-wrap gap-3"
@@ -173,14 +177,14 @@ export function CategoryFormSheet({ open, onOpenChange, category }: Props) {
                 return (
                   <label
                     key={c}
-                    className="relative flex items-center justify-center cursor-pointer"
+                    className="relative flex items-center justify-center cursor-pointer rounded-full has-focus-visible:ring-2 has-focus-visible:ring-ring"
                   >
                     <RadioGroupItem value={c} className="sr-only" />
-                    <span className="sr-only">{c}</span>
+                    <span className="sr-only">{styles.label}</span>
                     <div
                       className={`h-9 w-9 rounded-full ${styles.swatch} transition-all ${
                         color === c
-                          ? "ring-2 ring-offset-2 ring-offset-zinc-950 ring-white scale-110"
+                          ? "ring-2 ring-offset-2 ring-offset-card ring-foreground scale-110"
                           : "opacity-70 hover:opacity-100"
                       }`}
                     />

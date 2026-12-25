@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { Loader2, Monitor, Smartphone, ShieldCheck, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
@@ -8,37 +8,21 @@ import { ptBR } from "date-fns/locale";
 
 import { Button } from "@/src/components/ui/button";
 import { ConfirmDialog } from "@/src/components/ui/confirm-dialog";
-import {
-  listSessions,
-  revokeSession,
-  revokeOtherSessions,
-} from "@/src/lib/actions/sessions";
+import { revokeSession, revokeOtherSessions } from "@/src/lib/actions/sessions";
 import type { SessionDTO } from "@/src/lib/sessions";
+import { unwrap } from "@/src/lib/unwrap";
 
-export function SessionsCard() {
-  const [sessions, setSessions] = useState<SessionDTO[] | null>(null);
+export function SessionsCard({ sessions }: { sessions: SessionDTO[] }) {
   const [pending, startTransition] = useTransition();
   const [confirmAll, setConfirmAll] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
-
-  // Carrega lista
-  useEffect(() => {
-    listSessions()
-      .then(setSessions)
-      .catch(() => toast.error("Erro ao carregar sessões"));
-  }, []);
-
-  function reload() {
-    listSessions().then(setSessions).catch(() => undefined);
-  }
 
   function handleRevoke(id: string) {
     setRevokingId(id);
     startTransition(async () => {
       try {
-        await revokeSession(id);
+        await unwrap(revokeSession(id));
         toast.success("Sessão encerrada");
-        reload();
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Erro ao encerrar sessão");
       } finally {
@@ -51,20 +35,21 @@ export function SessionsCard() {
     setConfirmAll(false);
     startTransition(async () => {
       try {
-        const { revoked } = await revokeOtherSessions();
+        const { revoked } = await unwrap(revokeOtherSessions());
         toast.success(
           revoked === 0
             ? "Nenhuma outra sessão ativa"
-            : `${revoked} sessão(ões) encerrada(s)`,
+            : revoked === 1
+              ? "1 sessão encerrada"
+              : `${revoked} sessões encerradas`,
         );
-        reload();
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Erro ao encerrar sessões");
       }
     });
   }
 
-  const otherSessionsCount = sessions?.filter((s) => !s.current).length ?? 0;
+  const otherSessionsCount = sessions.filter((s) => !s.current).length;
 
   return (
     <div className="rounded-xl border border-border bg-card p-6">
@@ -80,24 +65,16 @@ export function SessionsCard() {
         estranho, encerre a sessão e troque sua senha.
       </p>
 
-      {sessions === null ? (
-        <div className="flex justify-center py-6">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-        </div>
-      ) : sessions.length === 0 ? (
-        <p className="text-sm text-muted-foreground py-2">Nenhuma sessão ativa.</p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {sessions.map((s) => (
-            <SessionRow
-              key={s.id}
-              session={s}
-              onRevoke={() => handleRevoke(s.id)}
-              loading={revokingId === s.id && pending}
-            />
-          ))}
-        </ul>
-      )}
+      <ul className="flex flex-col gap-2">
+        {sessions.map((s) => (
+          <SessionRow
+            key={s.id}
+            session={s}
+            onRevoke={() => handleRevoke(s.id)}
+            loading={revokingId === s.id && pending}
+          />
+        ))}
+      </ul>
 
       {otherSessionsCount > 0 && (
         <Button
@@ -115,7 +92,7 @@ export function SessionsCard() {
         open={confirmAll}
         onOpenChange={setConfirmAll}
         title="Encerrar outras sessões?"
-        description={`${otherSessionsCount} outra(s) sessão(ões) será(ão) deslogada(s) imediatamente. Sua sessão atual continua ativa.`}
+        description="Os outros dispositivos serão deslogados imediatamente. Sua sessão atual continua ativa."
         confirmLabel="Encerrar"
         destructive
         onConfirm={handleRevokeAll}
@@ -154,7 +131,8 @@ function SessionRow({
             </span>
           )}
         </div>
-        <p className="text-xs text-muted-foreground truncate">
+        {/* O tempo relativo pode virar de minuto entre o servidor e a hidratação */}
+        <p className="text-xs text-muted-foreground truncate" suppressHydrationWarning>
           {session.ip ?? "IP desconhecido"} ·{" "}
           {formatDistanceToNow(new Date(session.lastUsedAt), {
             locale: ptBR,
@@ -190,26 +168,28 @@ function parseDevice(ua: string | null): Device {
 
   const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
 
-  const browser = /Edg\//.test(ua)
+  // No iOS os navegadores se identificam com outros nomes (CriOS, FxiOS, EdgiOS)
+  const browser = /Edg(A|iOS)?\//.test(ua)
     ? "Edge"
     : /OPR\//.test(ua)
       ? "Opera"
-      : /Chrome\//.test(ua)
+      : /(Chrome|CriOS)\//.test(ua)
         ? "Chrome"
-        : /Firefox\//.test(ua)
+        : /(Firefox|FxiOS)\//.test(ua)
           ? "Firefox"
           : /Safari\//.test(ua)
             ? "Safari"
             : "Navegador";
 
+  // iPhone também diz "like Mac OS X" e Android também diz "Linux": vêm primeiro
   const os = /Windows NT/.test(ua)
     ? "Windows"
-    : /Mac OS X/.test(ua)
-      ? "macOS"
+    : /iPhone|iPad|iPod/.test(ua)
+      ? "iOS"
       : /Android/.test(ua)
         ? "Android"
-        : /iPhone|iPad|iPod/.test(ua)
-          ? "iOS"
+        : /Mac OS X/.test(ua)
+          ? "macOS"
           : /Linux/.test(ua)
             ? "Linux"
             : "Desconhecido";

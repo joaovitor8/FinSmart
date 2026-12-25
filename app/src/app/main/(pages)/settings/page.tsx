@@ -1,13 +1,9 @@
-import { AppShell } from "@/src/components/app-shell"
-import { SettingsView } from "@/src/components/settings/settingsView"
+import { SettingsView } from "@/src/components/settings/settingsView";
+import { listSessions } from "@/src/lib/actions/sessions";
+import { requireUser } from "@/src/lib/auth-server";
 
+export default async function SettingsPage() {
+  const [user, sessions] = await Promise.all([requireUser(), listSessions()]);
 
-// Configurações do usuário - Página
-export default function SettingsPage() {
-
-  return (
-    <AppShell>
-      <SettingsView />
-    </AppShell>
-  )
+  return <SettingsView user={user} sessions={sessions} />;
 }

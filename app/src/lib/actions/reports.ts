@@ -1,7 +1,10 @@
 "use server";
 
 import { prisma } from "@/src/lib/prisma";
+import { userAction } from "@/src/lib/action";
 import { requireUserId } from "@/src/lib/auth-server";
+import { csvEscape } from "@/src/lib/csv";
+import { monthsRange, todayInput } from "@/src/lib/period";
 
 // Ponto mensal usado nos gráficos do relatório
 export type MonthlyPoint = {
@@ -37,12 +40,9 @@ export type ReportsData = {
   };
 };
 
-// Início do mês N meses atrás (incluindo o mês corrente). UTC.
-function rangeForMonths(months: number) {
-  const now = new Date();
-  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (months - 1), 1));
-  return { start, end };
+// `months` vem da URL ou do client: inteiro entre 1 e 24, com 6 no lugar de valor inválido.
+function clampMonths(months: number): number {
+  return Math.min(Math.max(Math.trunc(Number(months)) || 6, 1), 24);
 }
 
 // "2026-05" e "Mai/26" a partir de ano/mês (0-indexed)
@@ -56,8 +56,8 @@ function monthKeyAndLabel(year: number, monthIdx: number) {
 // Carrega tudo que a página de relatórios precisa em uma única query agrupada.
 export async function getReportsData(months: number = 6): Promise<ReportsData> {
   const userId = await requireUserId();
-  const safeMonths = Math.min(Math.max(months, 1), 24);
-  const { start, end } = rangeForMonths(safeMonths);
+  const safeMonths = clampMonths(months);
+  const { start, end } = monthsRange(safeMonths);
 
   const [transactions, categories] = await Promise.all([
     prisma.transaction.findMany({
@@ -157,13 +157,8 @@ export async function getReportsData(months: number = 6): Promise<ReportsData> {
 }
 
 // Gera CSV das transações no período. Retorna string com BOM para Excel pt-BR.
-export async function exportTransactionsCSV(months: number = 6): Promise<{
-  filename: string;
-  content: string;
-}> {
-  const userId = await requireUserId();
-  const safeMonths = Math.min(Math.max(months, 1), 24);
-  const { start, end } = rangeForMonths(safeMonths);
+export const exportTransactionsCSV = userAction(async ({ userId }, months: number) => {
+  const { start, end } = monthsRange(clampMonths(months));
 
   const transactions = await prisma.transaction.findMany({
     where: { userId, date: { gte: start, lt: end } },
@@ -180,21 +175,7 @@ export async function exportTransactionsCSV(months: number = 6): Promise<{
     return [dateStr, tipo, csvEscape(t.category.name), csvEscape(t.description), valor].join(";");
   });
 
-  // BOM UTF-8 (﻿) faz o Excel reconhecer acentos
-  const content = "﻿" + [header, ...rows].join("\r\n");
-  const now = new Date();
-  const filename = `finsmart-transacoes-${now.toISOString().split("T")[0]}.csv`;
-  return { filename, content };
-}
-
-// Escapa aspas e envolve em aspas se contiver separador.
-// CWE-1236: previne CSV injection. Excel/Sheets executam células que começam
-// com =, +, -, @, TAB ou CR como fórmula — atacante grava uma descrição
-// "=HYPERLINK(...)" e ela executa quando o CSV é aberto. Prefixar com '
-// neutraliza sem perder legibilidade.
-function csvEscape(value: string): string {
-  const sanitized = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  const needsQuotes = /[";\n\r]/.test(sanitized);
-  const escaped = sanitized.replace(/"/g, '""');
-  return needsQuotes ? `"${escaped}"` : escaped;
-}
+  // O BOM UTF-8 faz o Excel reconhecer acentos
+  const content = "\uFEFF" + [header, ...rows].join("\r\n");
+  return { filename: `finsmart-transacoes-${todayInput()}.csv`, content };
+});

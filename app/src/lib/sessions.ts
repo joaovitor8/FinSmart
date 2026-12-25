@@ -1,6 +1,14 @@
 // Helpers de gestão de sessões. Cria, valida, revoga.
 import "server-only";
+import { SESSION_DAYS } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
+
+// Só as sessões que ainda valem: não revogadas e com o JWT dentro do prazo.
+const activeSessions = (userId: string) => ({
+  userId,
+  revokedAt: null,
+  createdAt: { gt: new Date(Date.now() - SESSION_DAYS * 86_400_000) },
+});
 
 // Cap de tamanho pra evitar abuso (UA pode ser arbitrário)
 function truncate(s: string | null | undefined, max: number): string | null {
@@ -45,7 +53,7 @@ export async function validateSession(
   // Touch lazy
   const now = Date.now();
   if (now - session.lastUsedAt.getTime() > TOUCH_INTERVAL_MS) {
-    await prisma.session.update({
+    await prisma.session.updateMany({
       where: { id: sessionId },
       data: { lastUsedAt: new Date(now) },
     });
@@ -70,11 +78,7 @@ export async function revokeOtherSessions(
   keepSessionId: string,
 ): Promise<number> {
   const result = await prisma.session.updateMany({
-    where: {
-      userId,
-      revokedAt: null,
-      NOT: { id: keepSessionId },
-    },
+    where: { ...activeSessions(userId), NOT: { id: keepSessionId } },
     data: { revokedAt: new Date() },
   });
   return result.count;
@@ -94,7 +98,7 @@ export async function listSessions(
   currentSessionId: string,
 ): Promise<SessionDTO[]> {
   const sessions = await prisma.session.findMany({
-    where: { userId, revokedAt: null },
+    where: activeSessions(userId),
     orderBy: { lastUsedAt: "desc" },
     select: {
       id: true,

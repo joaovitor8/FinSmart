@@ -1,9 +1,9 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-
 import { prisma } from "@/src/lib/prisma";
+import { mutation, UserError } from "@/src/lib/action";
 import { requireUserId } from "@/src/lib/auth-server";
+import { requireCategory } from "@/src/lib/category";
 import { rateLimit } from "@/src/lib/ratelimit";
 import { transactionImportSchema, transactionSchema } from "@/src/lib/schemas";
 import { dateInputToUTC } from "@/src/lib/format";
@@ -46,29 +46,22 @@ export async function listTransactions(): Promise<TransactionDTO[]> {
   const userId = await requireUserId();
   const items = await prisma.transaction.findMany({
     where: { userId },
-    orderBy: { date: "desc" },
+    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
     include: { category: true },
   });
   return items.map(toDTO);
 }
 
 // Cria uma transação.
-export async function createTransaction(input: unknown) {
-  const userId = await requireUserId();
-
+export const createTransaction = mutation(async ({ userId }, input: unknown) => {
   // Anti-flood: limita criação por usuário (não impede uso normal, mas barra bots)
   const limit = await rateLimit(`tx-create:${userId}`, 30, 60_000);
   if (!limit.success) {
-    throw new Error(`Muitas operações. Tente novamente em ${limit.retryAfterSeconds}s.`);
+    throw new UserError(`Muitas operações. Tente novamente em ${limit.retryAfterSeconds}s.`);
   }
 
   const data = transactionSchema.parse(input);
-
-  // Garante que a categoria pertence ao usuário
-  const category = await prisma.category.findFirst({
-    where: { id: data.categoryId, userId },
-  });
-  if (!category) throw new Error("Categoria inválida");
+  await requireCategory(userId, data.categoryId, data.type);
 
   await prisma.transaction.create({
     data: {
@@ -80,21 +73,12 @@ export async function createTransaction(input: unknown) {
       date: dateInputToUTC(data.date),
     },
   });
-
-  revalidatePath("/main/transactions");
-  revalidatePath("/main/dashboard");
-  revalidatePath("/main/budget");
-}
+});
 
 // Atualiza uma transação.
-export async function updateTransaction(id: string, input: unknown) {
-  const userId = await requireUserId();
+export const updateTransaction = mutation(async ({ userId }, id: string, input: unknown) => {
   const data = transactionSchema.parse(input);
-
-  const category = await prisma.category.findFirst({
-    where: { id: data.categoryId, userId },
-  });
-  if (!category) throw new Error("Categoria inválida");
+  await requireCategory(userId, data.categoryId, data.type);
 
   const result = await prisma.transaction.updateMany({
     where: { id, userId },
@@ -106,23 +90,17 @@ export async function updateTransaction(id: string, input: unknown) {
       date: dateInputToUTC(data.date),
     },
   });
-  if (result.count === 0) throw new Error("Transação não encontrada");
-
-  revalidatePath("/main/transactions");
-  revalidatePath("/main/dashboard");
-  revalidatePath("/main/budget");
-}
+  if (result.count === 0) throw new UserError("Lançamento não encontrado");
+});
 
 // Importa em lote (CSV de extrato). Valida tudo, confere donos das categorias, insere em createMany.
-export async function importTransactions(input: unknown): Promise<{ imported: number }> {
-  const userId = await requireUserId();
-
+export const importTransactions = mutation(async ({ userId }, input: unknown) => {
   // Anti-abuso: cada chamada pode inserir até 1000 linhas; 3/min = teto de
   // 3000 linhas/min por usuário, suficiente pra importar vários extratos
   // grandes seguidos sem virar vetor de DoS de DB.
   const limit = await rateLimit(`tx-import:${userId}`, 3, 60_000);
   if (!limit.success) {
-    throw new Error(
+    throw new UserError(
       `Limite de importações atingido. Tente novamente em ${limit.retryAfterSeconds}s.`,
     );
   }
@@ -133,13 +111,14 @@ export async function importTransactions(input: unknown): Promise<{ imported: nu
   const uniqueCategoryIds = Array.from(new Set(data.items.map((i) => i.categoryId)));
   const owned = await prisma.category.findMany({
     where: { id: { in: uniqueCategoryIds }, userId },
-    select: { id: true },
+    select: { id: true, type: true },
   });
-  const ownedSet = new Set(owned.map((c) => c.id));
-  const invalid = uniqueCategoryIds.filter((id) => !ownedSet.has(id));
-  if (invalid.length > 0) {
-    throw new Error("Uma ou mais categorias inválidas");
-  }
+  const typeById = new Map(owned.map((c) => [c.id, c.type]));
+  const allValid = data.items.every((i) => {
+    const type = typeById.get(i.categoryId);
+    return type === "BOTH" || type === i.type;
+  });
+  if (!allValid) throw new UserError("Uma ou mais categorias inválidas");
 
   const result = await prisma.transaction.createMany({
     data: data.items.map((i) => ({
@@ -152,21 +131,11 @@ export async function importTransactions(input: unknown): Promise<{ imported: nu
     })),
   });
 
-  revalidatePath("/main/transactions");
-  revalidatePath("/main/dashboard");
-  revalidatePath("/main/budget");
-  revalidatePath("/main/reports");
   return { imported: result.count };
-}
+});
 
 // Remove uma transação.
-export async function deleteTransaction(id: string) {
-  const userId = await requireUserId();
-
+export const deleteTransaction = mutation(async ({ userId }, id: string) => {
   const result = await prisma.transaction.deleteMany({ where: { id, userId } });
-  if (result.count === 0) throw new Error("Transação não encontrada");
-
-  revalidatePath("/main/transactions");
-  revalidatePath("/main/dashboard");
-  revalidatePath("/main/budget");
-}
+  if (result.count === 0) throw new UserError("Lançamento não encontrado");
+});

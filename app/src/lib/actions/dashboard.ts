@@ -2,6 +2,7 @@
 
 import { prisma } from "@/src/lib/prisma";
 import { requireUserId } from "@/src/lib/auth-server";
+import { currentMonthTotals } from "@/src/lib/category";
 import type {
   CategoryWithBudgetDTO,
   GoalDTO,
@@ -30,23 +31,16 @@ export type DashboardData = {
   budgets: CategoryWithBudgetDTO[]; // só categorias com budget definido
 };
 
-// Início/fim do mês corrente em UTC.
-function currentMonthRange() {
-  const now = new Date();
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-  return { start, end };
-}
-
 // Carrega tudo que o dashboard precisa em paralelo.
 export async function getDashboardData(): Promise<DashboardData> {
   const userId = await requireUserId();
-  const { start, end } = currentMonthRange();
 
-  const [transactions, goals, fees, categories] = await Promise.all([
+  const [totals, recent, goals, fees, categories] = await Promise.all([
+    currentMonthTotals(userId),
     prisma.transaction.findMany({
-      where: { userId, date: { gte: start, lt: end } },
-      orderBy: { date: "desc" },
+      where: { userId },
+      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      take: 5,
       include: { category: true },
     }),
     prisma.goal.findMany({ where: { userId }, orderBy: { createdAt: "desc" } }),
@@ -60,16 +54,9 @@ export async function getDashboardData(): Promise<DashboardData> {
   // --- KPIs do mês ---
   let income = 0;
   let expense = 0;
-  const spentByCategory = new Map<string, number>();
-
-  for (const t of transactions) {
-    const amount = Number(t.amount.toString());
-    if (t.type === "INCOME") {
-      income += amount;
-    } else {
-      expense += amount;
-      spentByCategory.set(t.category.id, (spentByCategory.get(t.category.id) ?? 0) + amount);
-    }
+  for (const { spent, received } of totals.values()) {
+    income += received;
+    expense += spent;
   }
 
   // --- Total mensal das mensalidades (Anual / 12 para diluir) ---
@@ -80,22 +67,19 @@ export async function getDashboardData(): Promise<DashboardData> {
   }
 
   // --- Gastos por categoria (precisa de cor/ícone vindos da categoria) ---
-  const categoryMap = new Map(categories.map((c) => [c.id, c]));
-  const byCategory: CategorySpentDTO[] = Array.from(spentByCategory.entries())
-    .map(([categoryId, total]) => {
-      const c = categoryMap.get(categoryId);
-      return {
-        categoryId,
-        name: c?.name ?? "Sem categoria",
-        color: c?.color ?? "zinc",
-        icon: c?.icon ?? "sparkles",
-        total,
-      };
-    })
+  const byCategory: CategorySpentDTO[] = categories
+    .map((c) => ({
+      categoryId: c.id,
+      name: c.name,
+      color: c.color,
+      icon: c.icon,
+      total: totals.get(c.id)?.spent ?? 0,
+    }))
+    .filter((c) => c.total > 0)
     .sort((a, b) => b.total - a.total);
 
-  // --- Transações recentes (5 mais novas do mês) ---
-  const recentTransactions: TransactionDTO[] = transactions.slice(0, 5).map((t) => ({
+  // --- Últimas transações ---
+  const recentTransactions: TransactionDTO[] = recent.map((t) => ({
     id: t.id,
     type: t.type,
     amount: Number(t.amount.toString()),
@@ -130,7 +114,7 @@ export async function getDashboardData(): Promise<DashboardData> {
       color: c.color,
       type: c.type,
       budget: c.budget ? Number(c.budget.amount.toString()) : null,
-      spentThisMonth: spentByCategory.get(c.id) ?? 0,
+      spentThisMonth: totals.get(c.id)?.spent ?? 0,
     }))
     .sort((a, b) => {
       const pa = a.budget ? a.spentThisMonth / a.budget : 0;

@@ -1,15 +1,12 @@
-
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 
 import { prisma } from "@/src/lib/prisma";
 import { registerSchema } from "@/src/lib/schemas";
 import { seedDefaultCategories } from "@/src/lib/seed";
 import { rateLimit, getClientIp } from "@/src/lib/ratelimit";
-import { generateToken, hashToken } from "@/src/lib/tokens";
+import { issueToken, VERIFICATION_TTL_HOURS } from "@/src/lib/tokens";
 import { sendVerificationEmail } from "@/src/lib/email";
-
-const VERIFICATION_TTL_HOURS = 24;
 
 export async function POST(request: Request) {
   try {
@@ -43,31 +40,27 @@ export async function POST(request: Request) {
 
     // Hash + create + seed + token de verificação numa transação atômica
     const passwordHash = await bcrypt.hash(password, 12);
-    const rawToken = generateToken();
-    const tokenHash = hashToken(rawToken);
-    const expiresAt = new Date(Date.now() + VERIFICATION_TTL_HOURS * 60 * 60 * 1000);
+    const verification = issueToken(VERIFICATION_TTL_HOURS);
 
-    const userId = await prisma.$transaction(async (tx) => {
+    await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: { email, name, passwordHash },
       });
       await seedDefaultCategories(user.id, tx);
       await tx.emailVerificationToken.create({
-        data: { userId: user.id, tokenHash, expiresAt },
+        data: { userId: user.id, ...verification.data },
       });
-      return user.id;
     });
 
-    // Envia o email FORA da transação (Resend pode falhar — não queremos rollback).
-    // Se falhar, o usuário pode pedir reenvio pela tela de configurações.
-    try {
-      await sendVerificationEmail({ to: email, name, token: rawToken });
-    } catch (err) {
-      console.error("Falha ao enviar email de verificação:", err);
-      // Não falha o cadastro — o usuário consegue entrar e pedir reenvio depois
-    }
+    // Envia o email depois da resposta: não atrasa o cadastro, não o desfaz se a Resend
+    // falhar (dá para pedir reenvio em Configurações) e o tempo de resposta não revela
+    // se o email já tinha conta.
+    after(() =>
+      sendVerificationEmail({ to: email, name, token: verification.token }).catch((err) =>
+        console.error("Falha ao enviar email de verificação:", err),
+      ),
+    );
 
-    void userId;
     return NextResponse.json({ success: true }, { status: 201 });
   } catch (error) {
     console.error("Erro no registro:", error);

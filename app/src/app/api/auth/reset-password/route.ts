@@ -6,6 +6,13 @@ import { resetPasswordSchema } from "@/src/lib/schemas";
 import { rateLimit, getClientIp } from "@/src/lib/ratelimit";
 import { hashToken } from "@/src/lib/tokens";
 
+function invalidLink() {
+  return NextResponse.json(
+    { error: "Link inválido ou expirado. Solicite um novo." },
+    { status: 400 },
+  );
+}
+
 export async function POST(request: Request) {
   try {
     const limit = await rateLimit(`reset:${getClientIp(request)}`, 10, 60 * 60_000);
@@ -30,10 +37,7 @@ export async function POST(request: Request) {
     });
 
     if (!record || record.usedAt || record.expiresAt < new Date()) {
-      return NextResponse.json(
-        { error: "Link inválido ou expirado. Solicite um novo." },
-        { status: 400 },
-      );
+      return invalidLink();
     }
 
     const passwordHash = await bcrypt.hash(newPassword, 12);
@@ -41,20 +45,28 @@ export async function POST(request: Request) {
     // Atualiza senha, marca token como usado, revoga TODAS as sessões do usuário
     // (qualquer sessão ativa pré-reset não vale mais — o usuário esqueceu a senha,
     // então é prudente assumir comprometimento).
-    await prisma.$transaction([
-      prisma.user.update({
-        where: { id: record.userId },
-        data: { passwordHash },
-      }),
-      prisma.passwordResetToken.update({
-        where: { id: record.id },
-        data: { usedAt: new Date() },
-      }),
-      prisma.session.updateMany({
+    const now = new Date();
+    const done = await prisma.$transaction(async (tx) => {
+      // Só um request consegue consumir o token, mesmo que dois cheguem juntos
+      const claimed = await tx.passwordResetToken.updateMany({
+        where: { id: record.id, usedAt: null },
+        data: { usedAt: now },
+      });
+      if (claimed.count === 0) return false;
+
+      await tx.user.update({ where: { id: record.userId }, data: { passwordHash } });
+      // Outros links de reset ainda pendentes também deixam de valer
+      await tx.passwordResetToken.updateMany({
+        where: { userId: record.userId, usedAt: null },
+        data: { usedAt: now },
+      });
+      await tx.session.updateMany({
         where: { userId: record.userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      }),
-    ]);
+        data: { revokedAt: now },
+      });
+      return true;
+    });
+    if (!done) return invalidLink();
 
     return NextResponse.json({ success: true });
   } catch (error) {

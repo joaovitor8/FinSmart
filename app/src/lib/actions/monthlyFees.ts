@@ -1,9 +1,9 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-
 import { prisma } from "@/src/lib/prisma";
+import { mutation, UserError } from "@/src/lib/action";
 import { requireUserId } from "@/src/lib/auth-server";
+import { requireCategory } from "@/src/lib/category";
 import { monthlyFeeSchema } from "@/src/lib/schemas";
 import { dateInputToUTC } from "@/src/lib/format";
 import type { MonthlyFeeDTO } from "@/src/lib/types";
@@ -52,14 +52,10 @@ export async function listMonthlyFees(): Promise<MonthlyFeeDTO[]> {
 }
 
 // Cria uma mensalidade.
-export async function createMonthlyFee(input: unknown) {
-  const userId = await requireUserId();
+export const createMonthlyFee = mutation(async ({ userId }, input: unknown) => {
   const data = monthlyFeeSchema.parse(input);
-
-  const category = await prisma.category.findFirst({
-    where: { id: data.categoryId, userId },
-  });
-  if (!category) throw new Error("Categoria inválida");
+  // Mensalidade é sempre uma saída
+  await requireCategory(userId, data.categoryId, "EXPENSE");
 
   await prisma.monthlyFees.create({
     data: {
@@ -71,20 +67,13 @@ export async function createMonthlyFee(input: unknown) {
       date: dateInputToUTC(data.date),
     },
   });
-
-  revalidatePath("/main/monthlyFees");
-  revalidatePath("/main/dashboard");
-}
+});
 
 // Atualiza uma mensalidade.
-export async function updateMonthlyFee(id: string, input: unknown) {
-  const userId = await requireUserId();
+export const updateMonthlyFee = mutation(async ({ userId }, id: string, input: unknown) => {
   const data = monthlyFeeSchema.parse(input);
-
-  const category = await prisma.category.findFirst({
-    where: { id: data.categoryId, userId },
-  });
-  if (!category) throw new Error("Categoria inválida");
+  // Mensalidade é sempre uma saída
+  await requireCategory(userId, data.categoryId, "EXPENSE");
 
   const result = await prisma.monthlyFees.updateMany({
     where: { id, userId },
@@ -96,19 +85,11 @@ export async function updateMonthlyFee(id: string, input: unknown) {
       date: dateInputToUTC(data.date),
     },
   });
-  if (result.count === 0) throw new Error("Mensalidade não encontrada");
-
-  revalidatePath("/main/monthlyFees");
-  revalidatePath("/main/dashboard");
-}
+  if (result.count === 0) throw new UserError("Mensalidade não encontrada");
+});
 
 // Remove uma mensalidade.
-export async function deleteMonthlyFee(id: string) {
-  const userId = await requireUserId();
-
+export const deleteMonthlyFee = mutation(async ({ userId }, id: string) => {
   const result = await prisma.monthlyFees.deleteMany({ where: { id, userId } });
-  if (result.count === 0) throw new Error("Mensalidade não encontrada");
-
-  revalidatePath("/main/monthlyFees");
-  revalidatePath("/main/dashboard");
-}
+  if (result.count === 0) throw new UserError("Mensalidade não encontrada");
+});

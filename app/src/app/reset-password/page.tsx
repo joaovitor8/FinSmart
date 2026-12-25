@@ -50,6 +50,8 @@ function ResetPasswordForm() {
       }
       toast.success("Senha redefinida. Faça login com a nova senha.");
       router.push("/login");
+    } catch {
+      toast.error("Sem conexão com o servidor. Tente de novo.");
     } finally {
       setLoading(false);
     }
@@ -58,10 +60,11 @@ function ResetPasswordForm() {
   return (
     <form onSubmit={handleSubmit} className="space-y-6 mt-8">
       <div>
-        <label className="text-sm font-medium text-foreground mb-1 block">
+        <label htmlFor="newPassword" className="text-sm font-medium text-foreground mb-1 block">
           Nova senha
         </label>
         <Input
+          id="newPassword"
           type="password"
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
@@ -73,10 +76,11 @@ function ResetPasswordForm() {
         />
       </div>
       <div>
-        <label className="text-sm font-medium text-foreground mb-1 block">
+        <label htmlFor="confirmPassword" className="text-sm font-medium text-foreground mb-1 block">
           Confirmar
         </label>
         <Input
+          id="confirmPassword"
           type="password"
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}

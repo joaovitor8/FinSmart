@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { verifyToken } from "@/src/lib/auth";
+import { AUTH_COOKIE, authCookieOptions } from "@/src/lib/cookie-options";
 
-// Rotas públicas (sem login)
-const publicRoutes = ["/login", "/register", "/", "/forgot-password", "/reset-password"];
 // Rotas exclusivas de quem NÃO está logado
 const authRoutes = ["/login", "/register", "/forgot-password", "/reset-password"];
+// Rotas públicas (sem login). Qualquer outra exige autenticação.
+const publicRoutes = ["/", ...authRoutes];
 
 const isProd = process.env.NODE_ENV === "production";
 
@@ -30,7 +31,7 @@ function buildCsp(nonce: string): string {
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  const token = request.cookies.get("auth_token")?.value;
+  const token = request.cookies.get(AUTH_COOKIE)?.value;
   const payload = token ? await verifyToken(token) : null;
   const isAuthenticated = !!payload;
 
@@ -45,21 +46,29 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const isPublicRoute = publicRoutes.includes(path);
-  const isAuthRoute = authRoutes.includes(path);
+  // O layout mandou pra cá porque a sessão foi revogada: o JWT ainda tem assinatura
+  // válida, mas o cookie não serve mais.
+  const sessionExpired = path === "/login" && request.nextUrl.searchParams.has("expired");
 
-  if (!isPublicRoute && !isAuthenticated) {
+  if (!publicRoutes.includes(path) && !isAuthenticated) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
-  if (isAuthRoute && isAuthenticated) {
-    return NextResponse.redirect(new URL("/main/dashboard", request.url));
+  if (authRoutes.includes(path) && isAuthenticated && !sessionExpired) {
+    // Mantém a query: /login?verified=ok mostra o aviso também para quem já está logado
+    return NextResponse.redirect(
+      new URL(`/main/dashboard${request.nextUrl.search}`, request.url),
+    );
   }
 
-  // Em dev: sem CSP (HMR do Next precisa de eval e inline scripts)
-  if (!isProd) return NextResponse.next();
+  const response = isProd ? withCsp(request) : NextResponse.next();
+  if (sessionExpired) response.cookies.set(AUTH_COOKIE, "", { ...authCookieOptions(), maxAge: 0 });
+  return response;
+}
 
-  // Em prod: gera nonce e injeta na request (Next propaga pros próprios scripts)
-  // e na response (browser enforça).
+// Gera o nonce e o injeta na request (o Next assina os próprios scripts com ele) e na
+// response (o browser enforça). Só em produção: o HMR do dev precisa de eval e inline.
+// Exige páginas dinâmicas — ver o `headers()` em app/layout.tsx.
+function withCsp(request: NextRequest): NextResponse {
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const csp = buildCsp(nonce);
 
@@ -75,6 +84,6 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // Ignora assets estáticos e arquivos com extensão
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|webmanifest)$).*)",
   ],
 };

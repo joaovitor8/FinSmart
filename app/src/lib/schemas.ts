@@ -1,6 +1,9 @@
 // Schemas Zod compartilhados entre client (RHF) e server (validação de actions).
 import { z } from "zod";
 
+import { MAX_IMPORT_ROWS } from "@/src/lib/csv";
+import { isRealDate } from "@/src/lib/format";
+
 // Top senhas triviais. Lista pequena de propósito — pega os piores casos sem
 // virar maintenance burden. Comparação case-insensitive.
 const COMMON_PASSWORDS = new Set([
@@ -16,11 +19,12 @@ function isWeakPassword(pwd: string): boolean {
   return COMMON_PASSWORDS.has(pwd.toLowerCase());
 }
 
-// Schema base de senha. bcrypt trunca em 72 bytes; capar previne ambiguidade.
+// Schema base de senha. bcrypt ignora tudo depois de 72 BYTES (acentos ocupam 2),
+// então o limite é em bytes e não em caracteres.
 const strongPassword = z
   .string()
   .min(8, "Senha precisa ter no mínimo 8 caracteres")
-  .max(72, "Senha muito longa (máx. 72 caracteres)")
+  .refine((p) => new TextEncoder().encode(p).length <= 72, "Senha muito longa")
   .refine((p) => !isWeakPassword(p), {
     message: "Essa senha é muito comum. Escolha algo mais difícil de adivinhar.",
   });
@@ -51,6 +55,8 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(2, "Nome muito curto").max(80, "Nome muito longo"),
   email: z.string().trim().toLowerCase().email("Email inválido").max(255, "Email muito longo"),
+  // Só exigida (pela action) quando o email muda
+  currentPassword: z.string().max(200, "Senha muito longa").optional(),
 });
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 
@@ -58,7 +64,7 @@ export const changePasswordSchema = z
   .object({
     currentPassword: z.string().min(1, "Senha atual obrigatória").max(200, "Senha muito longa"),
     newPassword: strongPassword,
-    confirmPassword: z.string().max(72),
+    confirmPassword: z.string(),
   })
   .refine((d) => d.newPassword === d.confirmPassword, {
     message: "Confirmação não confere",
@@ -72,7 +78,7 @@ export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
 export const deleteAccountSchema = z.object({
   password: z.string().min(1, "Senha obrigatória").max(200, "Senha muito longa"),
-  confirm: z.literal("EXCLUIR", { errorMap: () => ({ message: "Digite EXCLUIR para confirmar" }) }),
+  confirm: z.literal("EXCLUIR", { error: "Digite EXCLUIR para confirmar" }),
 });
 export type DeleteAccountInput = z.infer<typeof deleteAccountSchema>;
 
@@ -85,7 +91,7 @@ export const resetPasswordSchema = z
   .object({
     token: z.string().min(10, "Token inválido").max(200, "Token inválido"),
     newPassword: strongPassword,
-    confirmPassword: z.string().max(72),
+    confirmPassword: z.string(),
   })
   .refine((d) => d.newPassword === d.confirmPassword, {
     message: "Confirmação não confere",
@@ -93,23 +99,26 @@ export const resetPasswordSchema = z
   });
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 
+// Valor em reais. O teto é o que cabe em Decimal(12,2) no banco.
+const money = z.coerce
+  .number({ error: "Informe um valor válido" })
+  .min(0.01, "Informe um valor maior que zero")
+  .max(9_999_999_999.99, "Valor muito alto");
+
 // --- Goals ---
 export const goalIconEnum = z.enum(["target", "plane", "car", "home", "shield"]);
 export const goalColorEnum = z.enum(["emerald", "blue", "amber", "purple"]);
 
-export const goalCreateSchema = z.object({
+export const goalSchema = z.object({
   name: z.string().trim().min(1, "Nome obrigatório").max(50, "Nome muito longo"),
-  target: z.coerce.number().positive("Valor precisa ser positivo"),
+  target: money,
   icon: goalIconEnum.default("target"),
   color: goalColorEnum.default("emerald"),
 });
-export type GoalCreateInput = z.infer<typeof goalCreateSchema>;
-
-export const goalUpdateSchema = goalCreateSchema;
-export type GoalUpdateInput = z.infer<typeof goalUpdateSchema>;
+export type GoalInput = z.infer<typeof goalSchema>;
 
 export const goalProgressSchema = z.object({
-  amount: z.coerce.number().positive("Valor precisa ser positivo"),
+  amount: money,
 });
 
 // --- Categorias ---
@@ -126,29 +135,21 @@ export type CategoryInput = z.infer<typeof categorySchema>;
 
 // --- Orçamento (Budget) ---
 export const budgetSchema = z.object({
-  categoryId: z.string().uuid("Categoria inválida"),
-  amount: z.coerce.number().positive("Valor precisa ser positivo"),
+  categoryId: z.string().uuid("Escolha uma categoria"),
+  amount: money,
 });
 export type BudgetInput = z.infer<typeof budgetSchema>;
 
 // Data no formato YYYY-MM-DD (o que <input type="date"> produz).
-// Sem o regex, dateInputToUTC vira `new Date("xyzT12:00:00.000Z")` = Invalid Date,
-// e o Prisma só explode no insert — virando 500 em vez de erro de validação.
-const dateInput = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida (use YYYY-MM-DD)")
-  .refine(
-    (s) => !Number.isNaN(new Date(`${s}T12:00:00.000Z`).getTime()),
-    "Data inválida",
-  );
+const dateInput = z.string().refine(isRealDate, "Informe uma data válida");
 
 // --- Mensalidades ---
 export const monthlyFeeFrequencyEnum = z.enum(["Mensal", "Anual"]);
 
 export const monthlyFeeSchema = z.object({
   name: z.string().trim().min(1, "Nome obrigatório").max(60, "Nome muito longo"),
-  amount: z.coerce.number().positive("Valor precisa ser positivo"),
-  categoryId: z.string().uuid("Categoria inválida"),
+  amount: money,
+  categoryId: z.string().uuid("Escolha uma categoria"),
   frequency: monthlyFeeFrequencyEnum,
   date: dateInput,
 });
@@ -159,9 +160,9 @@ export const transactionTypeEnum = z.enum(["INCOME", "EXPENSE"]);
 
 export const transactionSchema = z.object({
   type: transactionTypeEnum,
-  amount: z.coerce.number().positive("Valor precisa ser positivo"),
+  amount: money,
   description: z.string().trim().min(1, "Descrição obrigatória").max(200, "Descrição muito longa"),
-  categoryId: z.string().uuid("Categoria inválida"),
+  categoryId: z.string().uuid("Escolha uma categoria"),
   date: dateInput,
 });
 export type TransactionInput = z.infer<typeof transactionSchema>;
@@ -171,14 +172,15 @@ export const transactionImportSchema = z.object({
   items: z
     .array(transactionSchema)
     .min(1, "Nenhum lançamento para importar")
-    .max(1000, "Importação muito grande (máx. 1000 lançamentos)"),
+    .max(MAX_IMPORT_ROWS, `Importação muito grande (máx. ${MAX_IMPORT_ROWS} lançamentos)`),
 });
 export type TransactionImportInput = z.infer<typeof transactionImportSchema>;
 
 // --- Mentor IA ---
 export const mentorMessageSchema = z.object({
   role: z.enum(["user", "assistant"]),
-  content: z.string().trim().min(1).max(4000, "Mensagem muito longa"),
+  // Folga para caber uma resposta inteira do mentor (ver MAX_TOKENS em actions/mentor.ts)
+  content: z.string().trim().min(1).max(16_000, "Mensagem muito longa"),
 });
 export type MentorMessageInput = z.infer<typeof mentorMessageSchema>;
 

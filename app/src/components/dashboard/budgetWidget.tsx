@@ -4,20 +4,9 @@ import { Target, Tag } from "lucide-react";
 
 import { Progress } from "@/src/components/ui/progress";
 import { Button } from "@/src/components/ui/button";
-import { categoryIconMap, getCategoryColors } from "@/src/lib/constants";
+import { budgetTone, categoryIconMap, getCategoryColors } from "@/src/lib/constants";
 import { formatCurrency } from "@/src/lib/format";
 import type { CategoryWithBudgetDTO } from "@/src/lib/types";
-
-function progressTone(spent: number, budget: number): {
-  bar: string;
-  label: string;
-} {
-  if (budget <= 0) return { bar: "[&>div]:bg-zinc-500", label: "text-muted-foreground" };
-  const pct = (spent / budget) * 100;
-  if (pct >= 100) return { bar: "[&>div]:bg-rose-500", label: "text-rose-400" };
-  if (pct >= 80) return { bar: "[&>div]:bg-amber-500", label: "text-amber-400" };
-  return { bar: "[&>div]:bg-emerald-500", label: "text-emerald-400" };
-}
 
 type Props = {
   budgets: CategoryWithBudgetDTO[];
@@ -31,11 +20,9 @@ export function BudgetWidget({ budgets }: Props) {
           <Target className="h-4 w-4 text-emerald-400" />
           <h3 className="text-sm font-semibold text-foreground">Orçamento do mês</h3>
         </div>
-        <Link href="/main/budget">
-          <Button variant="ghost" size="sm" className="text-xs text-muted-foreground">
-            Gerenciar
-          </Button>
-        </Link>
+        <Button asChild variant="ghost" size="sm" className="text-xs text-muted-foreground">
+          <Link href="/main/budget">Gerenciar</Link>
+        </Button>
       </div>
 
       {budgets.length === 0 ? (
@@ -46,15 +33,14 @@ export function BudgetWidget({ budgets }: Props) {
           <p className="text-sm text-muted-foreground mb-3">
             Você ainda não definiu orçamentos.
           </p>
-          <Link href="/main/budget">
-            <Button
-              variant="outline"
-              size="sm"
-              className="border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10"
-            >
-              Definir orçamento
-            </Button>
-          </Link>
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10"
+          >
+            <Link href="/main/budget">Definir orçamento</Link>
+          </Button>
         </div>
       ) : (
         <ul className="flex flex-col gap-4">
@@ -65,7 +51,7 @@ export function BudgetWidget({ budgets }: Props) {
             const pct = limit > 0
               ? Math.min(Math.round((b.spentThisMonth / limit) * 100), 999)
               : 0;
-            const tone = progressTone(b.spentThisMonth, limit);
+            const tone = budgetTone(b.spentThisMonth, limit);
 
             return (
               <li key={b.id}>
@@ -81,6 +67,7 @@ export function BudgetWidget({ budgets }: Props) {
                   <span className={`text-xs font-bold font-mono ${tone.label}`}>{pct}%</span>
                 </div>
                 <Progress
+                  aria-label={`Orçamento usado em ${b.name}`}
                   value={Math.min(pct, 100)}
                   className={`h-1.5 bg-secondary ${tone.bar}`}
                 />

@@ -1,7 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { memo, useCallback, useRef, useState, useTransition } from "react";
 import { AlertCircle, FileText, Loader2, Upload } from "lucide-react";
 import { toast } from "sonner";
 
@@ -24,8 +23,9 @@ import {
 } from "@/src/components/ui/sheet";
 
 import { importTransactions } from "@/src/lib/actions/transactions";
-import { parseCsv, suggestCategory, type ParsedRow } from "@/src/lib/csvImport";
-import { formatCurrency } from "@/src/lib/format";
+import { decodeCsv, parseCsv, suggestCategory, type ParsedRow } from "@/src/lib/csv";
+import { formatCurrency, formatDateBR } from "@/src/lib/format";
+import { unwrap } from "@/src/lib/unwrap";
 import type { CategoryDTO } from "@/src/lib/types";
 
 type Row = ParsedRow & { categoryId: string | null; selected: boolean };
@@ -37,14 +37,13 @@ type Props = {
 };
 
 export function ImportTransactionsSheet({ open, onOpenChange, categories }: Props) {
-  const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [fileName, setFileName] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  function handleFile(file: File) {
+  async function handleFile(file: File) {
     // Servidor já valida no máximo 1000 lançamentos; aqui só evita travar o
     // browser do próprio usuário se o arquivo for absurdamente grande.
     const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -53,10 +52,8 @@ export function ImportTransactionsSheet({ open, onOpenChange, categories }: Prop
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result ?? "");
-      const result = parseCsv(text);
+    try {
+      const result = parseCsv(decodeCsv(await file.arrayBuffer()));
       const mapped: Row[] = result.rows.map((r) => ({
         ...r,
         categoryId: suggestCategory(r.description, r.type, categories),
@@ -70,19 +67,25 @@ export function ImportTransactionsSheet({ open, onOpenChange, categories }: Prop
       } else {
         toast.success(`${mapped.length} lançamentos lidos`);
       }
-    };
-    reader.readAsText(file, "utf-8");
+    } catch {
+      toast.error("Não foi possível abrir o arquivo.");
+    }
   }
 
   function reset() {
     setRows([]);
     setWarnings([]);
     setFileName(null);
-    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
-  function updateRow(idx: number, patch: Partial<Row>) {
+  // Estável para o memo de RowCard: digitar em uma linha não redesenha as outras 999
+  const updateRow = useCallback((idx: number, patch: Partial<Row>) => {
     setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+  }, []);
+
+  function close() {
+    reset();
+    onOpenChange(false);
   }
 
   function toggleAll(selected: boolean) {
@@ -100,7 +103,7 @@ export function ImportTransactionsSheet({ open, onOpenChange, categories }: Prop
     }
     startTransition(async () => {
       try {
-        const { imported } = await importTransactions({
+        const { imported } = await unwrap(importTransactions({
           items: validRows.map((r) => ({
             type: r.type,
             amount: r.amount,
@@ -108,11 +111,9 @@ export function ImportTransactionsSheet({ open, onOpenChange, categories }: Prop
             categoryId: r.categoryId!,
             date: r.date,
           })),
-        });
+        }));
         toast.success(`${imported} lançamento(s) importado(s)`);
-        reset();
-        onOpenChange(false);
-        router.refresh();
+        close();
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Erro ao importar");
       }
@@ -122,10 +123,7 @@ export function ImportTransactionsSheet({ open, onOpenChange, categories }: Prop
   return (
     <Sheet
       open={open}
-      onOpenChange={(v) => {
-        if (!v) reset();
-        onOpenChange(v);
-      }}
+      onOpenChange={(v) => (v ? onOpenChange(v) : close())}
     >
       <SheetContent
         side="right"
@@ -164,7 +162,7 @@ export function ImportTransactionsSheet({ open, onOpenChange, categories }: Prop
                 <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-300">
                   <div className="flex items-center gap-2 font-semibold mb-1">
                     <AlertCircle className="h-3.5 w-3.5" />
-                    Avisos do parser
+                    Avisos da leitura
                   </div>
                   <ul className="list-disc pl-4 space-y-0.5">
                     {warnings.slice(0, 5).map((w, i) => (
@@ -195,9 +193,10 @@ export function ImportTransactionsSheet({ open, onOpenChange, categories }: Prop
                 {rows.map((r, i) => (
                   <RowCard
                     key={i}
+                    index={i}
                     row={r}
                     categories={categories}
-                    onChange={(patch) => updateRow(i, patch)}
+                    onChange={updateRow}
                   />
                 ))}
               </div>
@@ -208,7 +207,7 @@ export function ImportTransactionsSheet({ open, onOpenChange, categories }: Prop
         <SheetFooter className="px-4">
           <Button
             variant="outline"
-            onClick={() => onOpenChange(false)}
+            onClick={close}
             disabled={pending}
           >
             Cancelar
@@ -254,6 +253,7 @@ function UploadArea({
         accept=".csv,text/csv"
         onChange={(e) => {
           const file = e.target.files?.[0];
+          e.target.value = ""; // permite escolher o mesmo arquivo de novo
           if (file) onPickFile(file);
         }}
         className="hidden"
@@ -283,14 +283,16 @@ function UploadArea({
   );
 }
 
-function RowCard({
+const RowCard = memo(function RowCard({
+  index,
   row,
   categories,
   onChange,
 }: {
+  index: number;
   row: Row;
   categories: CategoryDTO[];
-  onChange: (patch: Partial<Row>) => void;
+  onChange: (index: number, patch: Partial<Row>) => void;
 }) {
   const compatibleCats = categories.filter(
     (c) => c.type === "BOTH" || c.type === row.type,
@@ -305,15 +307,18 @@ function RowCard({
       <div className="flex items-start gap-3">
         <input
           type="checkbox"
+          aria-label={`Importar ${row.description}`}
           checked={row.selected}
-          onChange={(e) => onChange({ selected: e.target.checked })}
+          onChange={(e) => onChange(index, { selected: e.target.checked })}
           className="mt-1 h-4 w-4 accent-emerald-500"
         />
         <div className="flex-1 min-w-0 flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <Input
               value={row.description}
-              onChange={(e) => onChange({ description: e.target.value })}
+              aria-label="Descrição"
+              maxLength={200}
+              onChange={(e) => onChange(index, { description: e.target.value })}
               className="bg-card border-border h-8 text-sm flex-1"
             />
             <span
@@ -326,7 +331,7 @@ function RowCard({
             </span>
           </div>
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-muted-foreground w-16">{row.date}</span>
+            <span className="text-muted-foreground w-18">{formatDateBR(row.date)}</span>
             <Select
               value={row.type}
               onValueChange={(v) => {
@@ -334,13 +339,13 @@ function RowCard({
                 // Se categoria atual não combina com o novo tipo, limpa
                 const cat = categories.find((c) => c.id === row.categoryId);
                 const stillOk = cat && (cat.type === "BOTH" || cat.type === newType);
-                onChange({
+                onChange(index, {
                   type: newType,
                   categoryId: stillOk ? row.categoryId : null,
                 });
               }}
             >
-              <SelectTrigger className="h-8 w-24 bg-card border-border text-xs">
+              <SelectTrigger aria-label="Tipo" className="h-8 w-24 bg-card border-border text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -350,9 +355,10 @@ function RowCard({
             </Select>
             <Select
               value={row.categoryId ?? ""}
-              onValueChange={(v) => onChange({ categoryId: v })}
+              onValueChange={(v) => onChange(index, { categoryId: v })}
             >
               <SelectTrigger
+                aria-label="Categoria"
                 className={`h-8 flex-1 bg-card border-border text-xs ${
                   !row.categoryId ? "text-amber-400 border-amber-500/40" : ""
                 }`}
@@ -372,4 +378,4 @@ function RowCard({
       </div>
     </div>
   );
-}
+});

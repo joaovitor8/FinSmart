@@ -1,104 +1,113 @@
 "use server";
 
 import bcrypt from "bcryptjs";
+import { Prisma } from "@prisma/client";
 import { cookies } from "next/headers";
-import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 
-import { prisma } from "@/src/lib/prisma";
-import { requireUserId, requireSession } from "@/src/lib/auth-server";
-import { revokeOtherSessions } from "@/src/lib/sessions";
+import { mutation, userAction, UserError } from "@/src/lib/action";
 import { AUTH_COOKIE } from "@/src/lib/cookie-options";
-import { generateToken, hashToken } from "@/src/lib/tokens";
 import { sendVerificationEmail } from "@/src/lib/email";
+import { prisma } from "@/src/lib/prisma";
+import { rateLimit } from "@/src/lib/ratelimit";
 import {
   changePasswordSchema,
   deleteAccountSchema,
   updateProfileSchema,
 } from "@/src/lib/schemas";
+import { revokeOtherSessions } from "@/src/lib/sessions";
+import { issueToken, VERIFICATION_TTL_HOURS } from "@/src/lib/tokens";
 
-const VERIFICATION_TTL_HOURS = 24;
+// Confere a senha atual do usuário. O limite impede que uma sessão aberta por outra
+// pessoa sirva para descobrir a senha por tentativa.
+async function checkPassword(userId: string, password: string, wrongMessage: string) {
+  const limit = await rateLimit(`password:${userId}`, 10, 15 * 60_000);
+  if (!limit.success) {
+    throw new UserError("Muitas tentativas de senha. Aguarde alguns minutos.");
+  }
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { passwordHash: true },
+  });
+  if (!(await bcrypt.compare(password, user.passwordHash))) throw new UserError(wrongMessage);
+}
 
 // Atualiza nome e/ou email do usuário.
-// Se o email mudou: reseta emailVerifiedAt, invalida tokens de verificação
-// pendentes e dispara nova verificação. Sem isso, atacante verifica um email
-// próprio e depois aponta a conta para um email que ele não controla,
-// mantendo o "selo verificado" indevidamente.
-export async function updateProfile(input: unknown) {
-  const userId = await requireUserId();
+// Trocar o email exige a senha: quem controla o email consegue redefinir a senha.
+// O email novo volta a "não verificado" e os links já enviados ao antigo (verificação
+// e reset de senha) deixam de valer.
+export const updateProfile = mutation(async ({ userId }, input: unknown) => {
   const data = updateProfileSchema.parse(input);
 
-  const current = await prisma.user.findUnique({
+  const current = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
     select: { email: true },
   });
-  if (!current) throw new Error("Usuário não encontrado");
 
-  const emailChanged = current.email !== data.email;
-
-  if (emailChanged) {
-    const existing = await prisma.user.findUnique({ where: { email: data.email } });
-    if (existing && existing.id !== userId) {
-      throw new Error("Este email já está em uso");
-    }
+  if (current.email === data.email) {
+    await prisma.user.update({ where: { id: userId }, data: { name: data.name } });
+    return { emailChanged: false };
   }
 
-  let rawVerificationToken: string | null = null;
+  if (!data.currentPassword) throw new UserError("Informe sua senha para trocar o email");
+  await checkPassword(userId, data.currentPassword, "Senha atual incorreta");
 
-  if (emailChanged) {
-    rawVerificationToken = generateToken();
-    const tokenHash = hashToken(rawVerificationToken);
-    const expiresAt = new Date(Date.now() + VERIFICATION_TTL_HOURS * 60 * 60 * 1000);
-
-    await prisma.$transaction([
-      // Marca como usados os tokens de verificação ainda pendentes — o link
-      // antigo (do email anterior) não vale mais.
-      prisma.emailVerificationToken.updateMany({
-        where: { userId, usedAt: null },
-        data: { usedAt: new Date() },
-      }),
+  const verification = issueToken(VERIFICATION_TTL_HOURS);
+  const pending = { where: { userId, usedAt: null }, data: { usedAt: new Date() } };
+  await prisma
+    .$transaction([
+      prisma.emailVerificationToken.updateMany(pending),
+      prisma.passwordResetToken.updateMany(pending),
       prisma.user.update({
         where: { id: userId },
         data: { name: data.name, email: data.email, emailVerifiedAt: null },
       }),
-      prisma.emailVerificationToken.create({
-        data: { userId, tokenHash, expiresAt },
-      }),
-    ]);
-  } else {
-    await prisma.user.update({
-      where: { id: userId },
-      data: { name: data.name },
+      prisma.emailVerificationToken.create({ data: { userId, ...verification.data } }),
+    ])
+    .catch((err) => {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        throw new UserError("Este email já está em uso");
+      }
+      throw err;
     });
+
+  // Se o envio falhar, o usuário pode pedir outro link nas configurações
+  after(() =>
+    sendVerificationEmail({ to: data.email, name: data.name, token: verification.token }).catch(
+      (err) => console.error("Falha ao enviar email de verificação após troca:", err),
+    ),
+  );
+  return { emailChanged: true };
+});
+
+// Envia um novo link de verificação para o email atual.
+export const resendVerificationEmail = userAction(async ({ userId }) => {
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { email: true, name: true, emailVerifiedAt: true },
+  });
+  if (user.emailVerifiedAt) throw new UserError("Seu email já está verificado");
+
+  const limit = await rateLimit(`resend-verification:${userId}`, 3, 60 * 60_000);
+  if (!limit.success) {
+    throw new UserError("Você já pediu vários links. Tente de novo mais tarde.");
   }
 
-  if (emailChanged && rawVerificationToken) {
-    try {
-      await sendVerificationEmail({
-        to: data.email,
-        name: data.name,
-        token: rawVerificationToken,
-      });
-    } catch (err) {
-      // Não falha a action — o usuário pode pedir reenvio na tela de settings
-      console.error("Falha ao enviar email de verificação após troca:", err);
-    }
+  const verification = issueToken(VERIFICATION_TTL_HOURS);
+  await prisma.emailVerificationToken.create({ data: { userId, ...verification.data } });
+  try {
+    await sendVerificationEmail({ to: user.email, name: user.name, token: verification.token });
+  } catch (err) {
+    console.error("Falha ao reenviar email de verificação:", err);
+    throw new UserError("Não foi possível enviar o email agora. Tente mais tarde.");
   }
-
-  revalidatePath("/main/settings");
-  return { name: data.name, email: data.email, emailChanged };
-}
+});
 
 // Troca senha exigindo a senha atual. Revoga TODAS as outras sessões pra que
 // dispositivos com cookies antigos sejam deslogados imediatamente.
-export async function changePassword(input: unknown) {
-  const { userId, sessionId } = await requireSession();
+export const changePassword = mutation(async ({ userId, sessionId }, input: unknown) => {
   const data = changePasswordSchema.parse(input);
-
-  const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user) throw new Error("Usuário não encontrado");
-
-  const ok = await bcrypt.compare(data.currentPassword, user.passwordHash);
-  if (!ok) throw new Error("Senha atual incorreta");
+  await checkPassword(userId, data.currentPassword, "Senha atual incorreta");
 
   const passwordHash = await bcrypt.hash(data.newPassword, 12);
 
@@ -115,22 +124,16 @@ export async function changePassword(input: unknown) {
 
   // Mantém a sessão atual ativa, derruba as outras
   await revokeOtherSessions(userId, sessionId);
-}
+});
 
 // Exclui a conta e tudo associado (FKs cascade no schema). Limpa cookie.
-export async function deleteAccount(input: unknown) {
-  const userId = await requireUserId();
+export const deleteAccount = userAction(async ({ userId }, input: unknown) => {
   const data = deleteAccountSchema.parse(input);
-
-  const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user) throw new Error("Usuário não encontrado");
-
-  const ok = await bcrypt.compare(data.password, user.passwordHash);
-  if (!ok) throw new Error("Senha incorreta");
+  await checkPassword(userId, data.password, "Senha incorreta");
 
   // onDelete: Cascade em User remove tudo (sessões, categorias, transactions, budgets, fees, goals)
   await prisma.user.delete({ where: { id: userId } });
 
   const cookieStore = await cookies();
   cookieStore.delete(AUTH_COOKIE);
-}
+});

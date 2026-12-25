@@ -15,6 +15,13 @@ export function formatDateBR(iso: string): string {
   return d.toLocaleDateString("pt-BR", { timeZone: "UTC" });
 }
 
+// true só para datas que existem no calendário ("2025-02-31" não existe, mas
+// `new Date` a aceita e pula para 3 de março).
+export function isRealDate(yyyyMmDd: string): boolean {
+  const d = new Date(`${yyyyMmDd}T12:00:00.000Z`);
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === yyyyMmDd;
+}
+
 // Converte "YYYY-MM-DD" do <input type="date"> para Date em UTC meio-dia.
 // Usar meio-dia evita o pulo de fuso para o dia anterior.
 export function dateInputToUTC(yyyyMmDd: string): Date {

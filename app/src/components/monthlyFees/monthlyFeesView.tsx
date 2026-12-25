@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { MoreHorizontal, Pencil, Plus, Receipt, Search, Trash2 } from "lucide-react";
 
@@ -30,12 +29,13 @@ import {
 } from "@/src/components/ui/table";
 import { ConfirmDialog } from "@/src/components/ui/confirm-dialog";
 
-import { AddMonthlyFees } from "@/src/components/monthlyFees/addMonthlyFees";
-import { EditMonthlyFee } from "@/src/components/monthlyFees/editMonthlyFees";
+import { Pager } from "@/src/components/ui/pager";
+import { MonthlyFeeFormSheet } from "@/src/components/monthlyFees/monthlyFeeFormSheet";
 
 import { deleteMonthlyFee } from "@/src/lib/actions/monthlyFees";
 import { categoryIconMap, getCategoryColors } from "@/src/lib/constants";
 import { formatCurrency, formatDateBR } from "@/src/lib/format";
+import { unwrap } from "@/src/lib/unwrap";
 import type { CategoryDTO, MonthlyFeeDTO } from "@/src/lib/types";
 
 const ITEMS_PER_PAGE = 8;
@@ -46,7 +46,6 @@ type Props = {
 };
 
 export function MonthlyFeesView({ fees, categories }: Props) {
-  const router = useRouter();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [monthFilter, setMonthFilter] = useState<string>("all");
@@ -69,7 +68,13 @@ export function MonthlyFeesView({ fees, categories }: Props) {
   }, [fees, search, monthFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
-  const paginated = filtered.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
+  // Excluir o último item da última página deixaria `page` além do fim
+  const currentPage = Math.min(page, totalPages);
+  const paginated = filtered.slice(
+    (currentPage - 1) * ITEMS_PER_PAGE,
+    currentPage * ITEMS_PER_PAGE,
+  );
+  const hasActiveFilters = !!search || monthFilter !== "all";
 
   const uniqueMonths = useMemo(() => {
     const months = new Set(fees.map((f) => f.date.slice(0, 7)).filter(Boolean));
@@ -79,11 +84,10 @@ export function MonthlyFeesView({ fees, categories }: Props) {
   const handleDelete = async () => {
     if (!feeToDelete) return;
     try {
-      await deleteMonthlyFee(feeToDelete.id);
+      await unwrap(deleteMonthlyFee(feeToDelete.id));
       toast.success("Mensalidade removida!");
-      router.refresh();
-    } catch {
-      toast.error("Erro ao excluir mensalidade.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao excluir mensalidade.");
     }
   };
 
@@ -112,7 +116,8 @@ export function MonthlyFeesView({ fees, categories }: Props) {
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Buscar serviço..."
+            placeholder="Buscar serviço ou categoria..."
+            aria-label="Buscar mensalidades"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -129,7 +134,7 @@ export function MonthlyFeesView({ fees, categories }: Props) {
             setPage(1);
           }}
         >
-          <SelectTrigger className="w-40 bg-card border-border">
+          <SelectTrigger aria-label="Filtrar por mês" className="w-40 bg-card border-border">
             <SelectValue placeholder="Período" />
           </SelectTrigger>
           <SelectContent>
@@ -156,18 +161,32 @@ export function MonthlyFeesView({ fees, categories }: Props) {
             <Receipt className="h-7 w-7 text-muted-foreground" />
           </div>
           <h3 className="text-base font-semibold text-foreground mb-1">
-            Nenhuma mensalidade encontrada
+            {hasActiveFilters ? "Nenhuma mensalidade encontrada" : "Nenhuma mensalidade ainda"}
           </h3>
           <p className="text-sm text-muted-foreground text-center max-w-xs mb-4">
-            Comece adicionando suas assinaturas para ter controle dos seus gastos fixos.
+            {hasActiveFilters
+              ? "Nada corresponde aos filtros escolhidos."
+              : "Comece adicionando suas assinaturas para ter controle dos seus gastos fixos."}
           </p>
-          <Button
-            onClick={() => setModalOpen(true)}
-            className="bg-emerald-500 text-background hover:bg-emerald-600 font-semibold"
-          >
-            <Plus className="h-4 w-4 mr-2" />
-            Nova Mensalidade
-          </Button>
+          {hasActiveFilters ? (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSearch("");
+                setMonthFilter("all");
+              }}
+            >
+              Limpar filtros
+            </Button>
+          ) : (
+            <Button
+              onClick={() => setModalOpen(true)}
+              className="bg-emerald-500 text-background hover:bg-emerald-600 font-semibold"
+            >
+              <Plus className="h-4 w-4 mr-2" />
+              Nova Mensalidade
+            </Button>
+          )}
         </div>
       ) : (
         <div className="rounded-xl border border-border bg-card overflow-hidden">
@@ -178,13 +197,13 @@ export function MonthlyFeesView({ fees, categories }: Props) {
                   <TableHead className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
                     Serviço
                   </TableHead>
-                  <TableHead className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                  <TableHead className="hidden sm:table-cell text-xs font-medium text-muted-foreground uppercase tracking-wider">
                     Categoria
                   </TableHead>
-                  <TableHead className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                  <TableHead className="hidden sm:table-cell text-xs font-medium text-muted-foreground uppercase tracking-wider">
                     Frequência
                   </TableHead>
-                  <TableHead className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                  <TableHead className="hidden sm:table-cell text-xs font-medium text-muted-foreground uppercase tracking-wider">
                     Data de Aquisição
                   </TableHead>
                   <TableHead className="text-xs font-medium text-muted-foreground uppercase tracking-wider text-right">
@@ -203,8 +222,14 @@ export function MonthlyFeesView({ fees, categories }: Props) {
                       key={fee.id}
                       className="border-border hover:bg-secondary/30 transition-colors"
                     >
-                      <TableCell className="font-medium text-foreground">{fee.name}</TableCell>
-                      <TableCell>
+                      <TableCell className="font-medium text-foreground">
+                        {fee.name}
+                        {/* No celular as colunas do meio somem */}
+                        <p className="sm:hidden text-xs font-normal text-muted-foreground mt-0.5">
+                          {fee.category.name} · {fee.frequency}
+                        </p>
+                      </TableCell>
+                      <TableCell className="hidden sm:table-cell">
                         <span
                           className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-md ${colors.badge}`}
                         >
@@ -212,13 +237,13 @@ export function MonthlyFeesView({ fees, categories }: Props) {
                           {fee.category.name}
                         </span>
                       </TableCell>
-                      <TableCell className="text-muted-foreground text-sm">
+                      <TableCell className="hidden sm:table-cell text-muted-foreground text-sm">
                         {fee.frequency}
                       </TableCell>
-                      <TableCell className="text-muted-foreground text-sm">
+                      <TableCell className="hidden sm:table-cell text-muted-foreground text-sm">
                         {formatDateBR(fee.date)}
                       </TableCell>
-                      <TableCell className="text-right font-semibold font-mono text-foreground">
+                      <TableCell className="text-right font-semibold font-mono text-foreground whitespace-nowrap">
                         {formatCurrency(fee.amount)}
                       </TableCell>
                       <TableCell>
@@ -261,43 +286,20 @@ export function MonthlyFeesView({ fees, categories }: Props) {
         </div>
       )}
 
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between border-t border-border px-4 py-3">
-          <p className="text-xs text-muted-foreground">
-            {filtered.length} mensalidade(s) encontrada(s)
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className="h-8 border-border bg-card text-foreground"
-            >
-              Anterior
-            </Button>
-            <span className="text-xs text-muted-foreground px-2">
-              {page} de {totalPages}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page === totalPages}
-              className="h-8 border-border bg-card text-foreground"
-            >
-              Próximo
-            </Button>
-          </div>
-        </div>
-      )}
+      <Pager
+        page={currentPage}
+        totalPages={totalPages}
+        onChange={setPage}
+        summary={`${filtered.length} mensalidade(s)`}
+      />
 
-      <AddMonthlyFees
+      <MonthlyFeeFormSheet
         open={modalOpen}
         onOpenChange={setModalOpen}
+        fee={null}
         categories={categories}
       />
-      <EditMonthlyFee
+      <MonthlyFeeFormSheet
         open={editModalOpen}
         onOpenChange={setEditModalOpen}
         fee={feeToEdit}
